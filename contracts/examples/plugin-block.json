@@ -1,0 +1,23 @@
+{
+  "v": 1,
+  "kind": "plugin.huawei-traffic.traffic",
+  "ts": "2026-11-30T10:00:00+08:00",
+  "session": {
+    "id": "s-1",
+    "protocol": "ssh",
+    "device_id": "d-huawei-s5735",
+    "title": "核心交换机"
+  },
+  "actor": {
+    "type": "plugin",
+    "id": "huawei-traffic"
+  },
+  "payload": {
+    "iface": "GE0/0/1",
+    "rx_bps": 1048576,
+    "tx_bps": 524288
+  },
+  "meta": {
+    "plugin_id": "huawei-traffic"
+  }
+}

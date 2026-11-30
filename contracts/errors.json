@@ -1,0 +1,40 @@
+{
+  "v": 1,
+  "families": {
+    "CON": "连接与会话",
+    "TRM": "终端与协议",
+    "XFR": "文件传输",
+    "AUT": "自动化",
+    "PLG": "插件",
+    "AI": "AI 与工具",
+    "DAT": "数据与文档"
+  },
+  "codes": [
+    {"code": "AX-CON-01", "message": "连接失败（DNS/端口/拒绝）", "action": "检查主机名与端口；用网络工具箱的端口扫描确认可达"},
+    {"code": "AX-CON-02", "message": "认证失败", "action": "核对用户名/口令或私钥；检查设备是否限制来源 IP"},
+    {"code": "AX-CON-03", "message": "主机密钥不匹配", "action": "确认设备是否重装；确认后手动更新 known_hosts"},
+    {"code": "AX-CON-04", "message": "连接超时", "action": "检查跳板链与网络路径；调大 session.connect_timeout"},
+    {"code": "AX-CON-05", "message": "连接被断开", "action": "检查空闲超时与保活配置；断线后可从会话重建"},
+    {"code": "AX-TRM-01", "message": "本地终端需要 ConPTY", "action": "升级到 Windows 10 1809 以上；或改用 SSH 会话"},
+    {"code": "AX-TRM-02", "message": "串口被占用", "action": "关闭占用该 COM 口/设备的程序后重试"},
+    {"code": "AX-TRM-03", "message": "解码失败", "action": "切换终端编码（UTF-8 / GB18030）后重放该段"},
+    {"code": "AX-TRM-04", "message": "输出被截断（背压保护）", "action": "降低刷新频率或增大 terminal.scrollback；完整输出见会话日志"},
+    {"code": "AX-XFR-01", "message": "传输失败", "action": "查看队列详情；断点续传可恢复"},
+    {"code": "AX-XFR-02", "message": "校验不一致", "action": "重传该文件；若持续不一致检查链路或磁盘"},
+    {"code": "AX-XFR-03", "message": "磁盘空间不足", "action": "清理工作区或改下载目录"},
+    {"code": "AX-AUT-01", "message": "脚本收集失败（collection error）", "action": "看 stdout.log；通常是 import 或 fixture 缺失"},
+    {"code": "AX-AUT-02", "message": "用例超时", "action": "调大 timeout_s 或拆分用例"},
+    {"code": "AX-AUT-03", "message": "运行被取消", "action": "已产生的部分结果保留在 runs/ 下"},
+    {"code": "AX-PLG-01", "message": "插件版本不兼容", "action": "插件要求 api 1.x，升级插件或主程序"},
+    {"code": "AX-PLG-02", "message": "插件 activate 抛异常", "action": "插件已被禁用；查看 logs/plugin-<id>.log"},
+    {"code": "AX-PLG-03", "message": "插件清单无效", "action": "按 docs/07 的 schema 修正 plugin.json"},
+    {"code": "AX-AI-01", "message": "未配置 provider", "action": "在设置 → AI 里填写端点与密钥"},
+    {"code": "AX-AI-02", "message": "AI 请求被用户拒绝", "action": "无（这是确认门的正常结果）"},
+    {"code": "AX-AI-03", "message": "超出本次预算", "action": "清理对话或调大 ai.token_budget"},
+    {"code": "AX-AI-04", "message": "工具调用被策略拦下", "action": "该工具被关闭或需要确认；主窗口里确认后重试"},
+    {"code": "AX-DAT-01", "message": "文档格式版本不支持", "action": "用更新版本打开；或导出为源文本"},
+    {"code": "AX-DAT-02", "message": "文件被占用", "action": "关闭占用程序（OneDrive/杀软/编辑器）后重试"},
+    {"code": "AX-DAT-03", "message": "迁移失败", "action": "从备份包恢复；备份在 %APPDATA%\\AxonOps\\backups"},
+    {"code": "AX-DAT-04", "message": "工作区只读", "action": "换可写目录，或以只读模式打开"}
+  ]
+}

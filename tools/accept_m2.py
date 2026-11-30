@@ -387,6 +387,33 @@ def check_ai_tools(app: Any, view: Any) -> Check:
         return Check("危险工具要确认、拒绝后清空", False, f"{exc!r}")
 
 
+def check_model_tools(app: Any, view: Any) -> Check:
+    """模型自己说「我要用工具」也只是提议：界面出现待确认，人拒绝后才清空。"""
+    try:
+        _js_raw(app, view, "void window.__aiSetTool('script.run', true)", 3.0)
+        _js_raw(
+            app,
+            view,
+            "void window.__aiSend('USE_TOOL script.run {\\\"name\\\": \\\"demo\\\"}')",
+            4.0,
+        )
+        deadline = time.time() + 20
+        pending: list[dict[str, Any]] = []
+        while time.time() < deadline:
+            pending = _js(app, view, "window.__aiPending()") or []
+            if pending:
+                break
+            time.sleep(0.2)
+        proposal = pending[0] if pending else {}
+        ok = bool(proposal) and proposal.get("tool") == "script.run"
+        if proposal.get("id"):
+            _js_raw(app, view, f"window.__aiReject('{proposal['id']}')", 3.0)
+            time.sleep(0.5)
+        return Check("模型提议也走确认门", ok, f"pending={len(pending)} tool={proposal.get('tool')}")
+    except Exception as exc:  # noqa: BLE001
+        return Check("模型提议也走确认门", False, f"{exc!r}")
+
+
 def check_float(app: Any, view: Any) -> Check:
     """浮窗：真开一个第二顶层窗口，页面加载完成、能收起来。"""
     try:
@@ -458,6 +485,7 @@ def main() -> int:
         check_scripts(app, view),
         check_ai(app, view),
         check_ai_tools(app, view),
+        check_model_tools(app, view),
         check_float(app, view),
         check_delete(app, view),
     ]

@@ -130,11 +130,15 @@ async function submit() {
   draft.value = "";
   error.value = "";
   const result = (await call("ai", "send", [String(currentId.value), text])) as
-    | { ok: boolean; messages?: Message[]; error?: string }
+    | { ok: boolean; messages?: Message[]; error?: string; tool_calls?: Array<Record<string, unknown>> }
     | null;
   if (result?.ok) messages.value = result.messages || [];
   else error.value = String(result?.error || "发送失败");
   messages.value = ((await call("ai", "messages", [String(currentId.value)])) as Message[] | null) || messages.value;
+  // 模型提议了工具：白工具已执行、红工具进了待确认，两种都要立刻反映到界面上
+  if (result?.tool_calls?.length) {
+    await loadTools();
+  }
 }
 
 onMounted(async () => {

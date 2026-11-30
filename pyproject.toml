@@ -11,6 +11,7 @@ dependencies = [
   "keyring>=25",
   "pytest>=8.4",
   "pytest-json-report>=1.5",
+  "types-jsonschema>=4.24",
 ]
 
 [project.optional-dependencies]
@@ -21,6 +22,7 @@ dev = [
   "jsonschema>=4.24",
   "pytest>=8.4",
   "pytest-json-report>=1.5",
+  "types-jsonschema>=4.24",
   "pytest-asyncio>=1.1",
   "ruff>=0.14",
   "mypy>=1.18",
@@ -33,6 +35,7 @@ dev = [
   "jsonschema>=4.24",
   "pytest>=8.4",
   "pytest-json-report>=1.5",
+  "types-jsonschema>=4.24",
   "pytest-asyncio>=1.1",
   "ruff>=0.14",
   "mypy>=1.18",

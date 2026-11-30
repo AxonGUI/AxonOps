@@ -1,0 +1,195 @@
+"""SSH 终端后端：asyncssh 在独立线程的事件循环里跑，对外仍是同步的 Backend。
+
+为什么这么绕：终端服务的读线程是同步阻塞的，而 asyncssh 全是协程。
+所以这里起一个专用事件循环线程，读由后台协程搬进 `queue.Queue`，
+写/改窗口大小用 `call_soon_threadsafe` 投递——两边都不互相阻塞。
+"""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import queue
+import threading
+from pathlib import Path
+from typing import Any
+
+import asyncssh
+
+from ..terminal.backend import Backend
+
+KNOWN_HOSTS_MODES = ("strict", "accept-new", "off")
+_EOF = object()
+
+
+def known_hosts_path() -> Path:
+    """默认 known_hosts：跟随 OpenSSH（Windows 上取 %USERPROFILE%\\.ssh）。"""
+    return Path.home() / ".ssh" / "known_hosts"
+
+
+def _host_entry(host: str, port: int) -> str:
+    """OpenSSH 的写法：非 22 端口写成 [host]:port。"""
+    return host if port == 22 else f"[{host}]:{port}"
+
+
+def _remember_host(path: Path, entry: str, key: Any) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if not path.exists():
+        path.touch()
+    with path.open("a", encoding="utf-8") as handle:
+        handle.write(f"{entry} {key.export_public_key().decode().strip()}\n")
+
+
+class SshBackend(Backend):
+    """一条 SSH 连接 + 一个 shell 通道，当成 Backend 用。
+
+    连接在构造时建立（同步等结果，失败就抛），这样 UI 能立刻拿到错误，
+    不用在事件流里等一个迟到的异常。
+    """
+
+    def __init__(
+        self,
+        host: str,
+        port: int = 22,
+        username: str = "",
+        password: str | None = None,
+        key_path: str | None = None,
+        known_hosts: str = "strict",
+        known_hosts_file: str | None = None,
+        cols: int = 100,
+        rows: int = 30,
+        connect_timeout: float = 15.0,
+    ) -> None:
+        super().__init__(cols, rows)
+        if known_hosts not in KNOWN_HOSTS_MODES:
+            raise ValueError(f"unknown known_hosts policy: {known_hosts}")
+        self.host = host
+        self.port = port
+        self.username = username
+        self.password = password
+        self.key_path = key_path
+        self.known_hosts = known_hosts
+        self.known_hosts_file = Path(known_hosts_file) if known_hosts_file else known_hosts_path()
+        self.connect_timeout = connect_timeout
+
+        self._queue: queue.Queue[object] = queue.Queue()
+        self._loop = asyncio.new_event_loop()
+        self._loop_ready = threading.Event()
+        self._thread = threading.Thread(target=self._run_loop, name="ssh-loop", daemon=True)
+        self._thread.start()
+        self._loop_ready.wait(10.0)
+
+        self._conn: asyncssh.SSHClientConnection | None = None
+        self._proc: asyncssh.SSHClientProcess[bytes] | None = None
+        self._pump_task: asyncio.Task[None] | None = None
+        future = asyncio.run_coroutine_threadsafe(self._connect(), self._loop)
+        future.result(timeout=connect_timeout + 5.0)
+
+    # ---- 事件循环线程 ----
+    def _run_loop(self) -> None:
+        asyncio.set_event_loop(self._loop)
+        self._loop_ready.set()
+        self._loop.run_forever()
+
+    async def _connect(self) -> None:
+        kwargs: dict[str, Any] = {
+            "username": self.username,
+            "port": self.port,
+            "connect_timeout": self.connect_timeout,
+        }
+        if self.password:
+            kwargs["password"] = self.password
+        if self.key_path:
+            kwargs["client_keys"] = [self.key_path]
+        if self.known_hosts == "off":
+            kwargs["known_hosts"] = None
+            self._conn = await asyncssh.connect(self.host, **kwargs)
+        else:
+            self.known_hosts_file.parent.mkdir(parents=True, exist_ok=True)
+            self.known_hosts_file.touch(exist_ok=True)
+            kwargs["known_hosts"] = str(self.known_hosts_file)
+            try:
+                self._conn = await asyncssh.connect(self.host, **kwargs)
+            except asyncssh.HostKeyNotVerifiable:
+                if self.known_hosts != "accept-new":
+                    raise
+                pending = await asyncssh.get_server_host_key(self.host, self.port)
+                _remember_host(
+                    self.known_hosts_file, _host_entry(self.host, self.port), pending
+                )
+                self._conn = await asyncssh.connect(self.host, **kwargs)
+        self._proc = await self._conn.create_process(
+            term_type="xterm-256color",
+            term_size=(self.cols, self.rows),
+            encoding=None,
+        )
+        self.pid = None
+        self._pump_task = asyncio.get_running_loop().create_task(self._pump())
+
+    async def _pump(self) -> None:
+        proc = self._proc
+        if proc is None:
+            return
+        try:
+            while True:
+                chunk = await proc.stdout.read(65536)
+                if not chunk:
+                    self._queue.put(_EOF)
+                    return
+                self._queue.put(chunk)
+        except (asyncio.CancelledError, asyncssh.Error, OSError):
+            self._queue.put(_EOF)
+
+    # ---- Backend 接口 ----
+    def read(self, size: int = 65536) -> bytes:
+        try:
+            item = self._queue.get(timeout=0.25)
+        except queue.Empty:
+            return b""
+        if item is _EOF:
+            self._queue.put(_EOF)  # 让后续 read 立刻返回空，而不是每 0.25s 醒一次
+            return b""
+        data = item if isinstance(item, bytes) else b""
+        return data[:size]
+
+    def write(self, data: bytes) -> None:
+        proc = self._proc
+        if proc is None:
+            raise OSError("ssh session is not connected")
+        self._loop.call_soon_threadsafe(proc.stdin.write, data)
+
+    def _apply_size(self, cols: int, rows: int) -> None:
+        proc = self._proc
+        if proc is None:
+            return
+        self._loop.call_soon_threadsafe(proc.change_terminal_size, cols, rows)
+
+    async def _shutdown(self, conn: asyncssh.SSHClientConnection) -> None:
+        """在事件循环里体面收尾：先关连接（读协程会随之结束），再停循环。
+
+        直接 call_soon_threadsafe(loop.stop) 会让还在 pending 的协程被
+        「Task was destroyed but it is pending」投诉，所以取消后要等它退出。
+        """
+        try:
+            conn.close()
+            task = self._pump_task
+            if task is not None and not task.done():
+                with contextlib.suppress(asyncio.CancelledError, TimeoutError, Exception):
+                    await asyncio.wait_for(asyncio.shield(task), 1.0)
+                if not task.done():
+                    task.cancel()
+            with contextlib.suppress(TimeoutError, Exception):
+                await asyncio.wait_for(conn.wait_closed(), 1.0)
+        finally:
+            self._loop.stop()
+
+    def close(self) -> None:
+        conn = self._conn
+        if conn is None:
+            return
+        self._conn = None
+        # 不等这个协程的结果：它自己要 loop.stop()，等结果会和停止互相等。
+        with contextlib.suppress(RuntimeError):
+            self._loop.call_soon_threadsafe(lambda: asyncio.ensure_future(self._shutdown(conn)))
+        if self._thread.is_alive():
+            self._thread.join(2.0)

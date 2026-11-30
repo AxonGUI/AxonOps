@@ -75,6 +75,12 @@ jobs:
         env:
           QTWEBENGINE_DISABLE_SANDBOX: "1"
         run: uv run python tools/accept_m0.py
+      - name: M1 验收（SSH 档案 + 真会话回显）
+        env:
+          QTWEBENGINE_DISABLE_SANDBOX: "1"
+          AXONOPS_HOME: ${{ runner.temp }}/axonops-m1
+        shell: bash
+        run: uv run python tools/accept_m1.py
 
   # 终端探针：PTY/ConPTY → Axon 通道 → 页面（Linux 用 pty，Windows 用 ConPTY/winpty）
   spike-terminal:

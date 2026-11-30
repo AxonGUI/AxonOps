@@ -1,0 +1,222 @@
+"""M1 验收：SSH 档案 + 真 SSH 会话回显 + known_hosts 落地。
+
+本机起一个 asyncssh 服务端当「设备」（同进程，后台线程），
+然后走应用自己的通道：conn.save → conn.open_ssh → terminal.write → 页面回显。
+"""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import json
+import os
+import sys
+import threading
+import time
+from pathlib import Path
+from typing import Any
+
+if str(Path(__file__).resolve().parent.parent) not in sys.path:
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+import asyncssh
+
+CHECKS: list[dict[str, Any]] = []
+
+
+def check(name: str, ok: bool, detail: str = "") -> None:
+    CHECKS.append({"name": name, "ok": ok, "detail": detail})
+    print(f"[{'PASS' if ok else 'FAIL'}] {name} {detail}")
+
+
+class EchoSession(asyncssh.SSHServerSession[Any]):
+    def __init__(self) -> None:
+        self._chan: asyncssh.SSHServerChannel[Any] | None = None
+
+    def connection_made(self, chan: asyncssh.SSHServerChannel[Any]) -> None:
+        self._chan = chan
+        chan.write("m1-ready\r\n")
+
+    def shell_requested(self) -> bool:
+        return True
+
+    def data_received(self, data: str, datatype: asyncssh.DataType) -> None:
+        assert self._chan is not None
+        self._chan.write(data)
+
+
+class EchoServer(asyncssh.SSHServer):
+    def begin_auth(self, username: str) -> bool:
+        return True
+
+    def password_auth_supported(self) -> bool:
+        return True
+
+    def validate_password(self, username: str, password: str) -> bool:
+        return password == "m1-pass"
+
+    def session_requested(self) -> asyncssh.SSHServerSession[Any]:
+        return EchoSession()
+
+
+class Device:
+    def __init__(self) -> None:
+        self.loop = asyncio.new_event_loop()
+        self.port = 0
+        self._server: Any = None
+        self._ready = threading.Event()
+        threading.Thread(target=self._run, daemon=True).start()
+        assert self._ready.wait(10)
+
+    def _run(self) -> None:
+        asyncio.set_event_loop(self.loop)
+        self.loop.run_until_complete(self._start())
+        self.loop.run_forever()
+
+    async def _start(self) -> None:
+        key = asyncssh.generate_private_key("ssh-ed25519")
+        self._server = await asyncssh.create_server(EchoServer, "127.0.0.1", 0, server_host_keys=[key])
+        self.port = int(self._server.sockets[0].getsockname()[1])
+        self._ready.set()
+
+
+def pump() -> None:
+    from PySide6.QtWidgets import QApplication
+
+    QApplication.processEvents()
+
+
+def js(app: Any, expression: str) -> Any:
+    """在页面里求值并解析 JSON（runJavaScript 不 await async 函数）。"""
+    import axonops.app as appmod
+
+    view = appmod._view
+    holder: dict[str, Any] = {}
+
+    def done(value: Any) -> None:
+        holder["value"] = value
+
+    view.page().runJavaScript(f"(() => {{ {expression} }})()", done)
+    for _ in range(100):
+        pump()
+        if "value" in holder:
+            return holder["value"]
+        time.sleep(0.02)
+    return None
+
+
+def ax(app: Any, controller: str, func: str, args: list[Any]) -> dict[str, Any]:
+    payload = json.dumps(args, ensure_ascii=False)
+    js(app, f"window.__ax({json.dumps(controller)}, {json.dumps(func)}, {payload});")
+    for _ in range(400):
+        pump()
+        raw = js(app, "return JSON.stringify(window.__axResult);")
+        if isinstance(raw, str) and raw.startswith("{"):
+            data = json.loads(raw)
+            if data.get("done"):
+                return dict(data)
+        time.sleep(0.05)
+    return {"ok": False, "error": "timeout"}
+
+
+def term_text(app: Any) -> str:
+    raw = js(app, "return JSON.stringify(window.__termText || '');")
+    return json.loads(raw) if isinstance(raw, str) and raw.startswith('"') else ""
+
+
+def main() -> int:
+    for stream in (sys.stdout, sys.stderr):
+        with contextlib.suppress(AttributeError, OSError):
+            stream.reconfigure(encoding="utf-8", errors="replace")  # type: ignore[union-attr]
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    # Python 3.15 的惰性导入：首个 ThreadPoolExecutor 若在后台线程里取，
+    # 拿到的是 lazy_import 对象而不是类（asyncssh 建服务端会用到）。
+    import concurrent.futures
+
+    concurrent.futures.ThreadPoolExecutor(max_workers=1).shutdown()
+    home = Path(os.environ["AXONOPS_HOME"])
+    # known_hosts 跟随 OpenSSH（~/.ssh/known_hosts）：验收把 HOME 指到临时目录，
+    # 别往真实的 ~/.ssh 里写测试主机。
+    os.environ["HOME"] = str(home)
+    os.environ["USERPROFILE"] = str(home)
+    known = home / ".ssh" / "known_hosts"
+
+    from PySide6.QtWidgets import QApplication
+
+    import axonops.app as appmod
+
+    app_qt = QApplication.instance() or QApplication(sys.argv)  # noqa: F841
+    server = Device()
+    try:
+        app = appmod.create_app(show=False, size=(1024, 720))
+    except Exception as exc:  # noqa: BLE001
+        print(f"[FATAL] 应用起不来：{type(exc).__name__}: {exc}")
+        return 2
+    try:
+        js(app, "return window.__axResult !== undefined;")  # 等页面挂好桥
+        for _ in range(200):
+            pump()
+            if js(app, "return typeof window.__ax === 'function';") is True:
+                break
+            time.sleep(0.05)
+
+        profile = {
+            "name": "m1-echo",
+            "host": "127.0.0.1",
+            "port": server.port,
+            "username": "ops",
+            "auth": "password",
+            "known_hosts": "accept-new",
+        }
+        saved = ax(app, "conn", "save", [profile])
+        conn_id = int((saved.get("value") or {}).get("id") or 0)
+        check("conn.save 返回 id", bool(conn_id), f"id={conn_id}")
+
+        listed = ax(app, "conn", "list", [])["value"] or []
+        check(
+            "conn.list 含新档案",
+            any(item.get("name") == "m1-echo" for item in listed),
+            f"共 {len(listed)} 条",
+        )
+
+        opened = ax(
+            app,
+            "conn",
+            "open_ssh",
+            [conn_id, "ssh-m1", 90, 24, "m1-pass"],
+        )
+        check("conn.open_ssh 建立会话", bool((opened.get("value") or {}).get("ok")), json.dumps(opened.get("value"))[:120])
+
+        ax(app, "terminal", "write", ["ssh-m1", "hello-m1\n"])
+        deadline = time.monotonic() + 10
+        text = ""
+        while time.monotonic() < deadline:
+            pump()
+            text = term_text(app)
+            if "hello-m1" in text:
+                break
+            time.sleep(0.05)
+        check("SSH 回显到页面", "hello-m1" in text, f"收到 {len(text)} 字符")
+
+        entry_ok = False
+        for _ in range(100):
+            if known.exists() and f"[127.0.0.1]:{server.port}" in known.read_text(encoding="utf-8", errors="replace"):
+                entry_ok = True
+                break
+            time.sleep(0.05)
+        check("accept-new 写入 known_hosts", entry_ok, str(known))
+
+        deleted = ax(app, "conn", "delete", [conn_id])
+        check("conn.delete 删除档案", bool((deleted.get("value") or {}).get("ok")))
+
+        ax(app, "terminal", "close", ["ssh-m1"])
+    finally:
+        with contextlib.suppress(Exception):
+            app.close()
+    failed = [item for item in CHECKS if not item["ok"]]
+    print(f"\n{len(CHECKS) - len(failed)}/{len(CHECKS)} 通过")
+    return 0 if not failed else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

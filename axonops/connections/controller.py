@@ -1,0 +1,66 @@
+"""连接控制器：前端管档案、开 SSH 会话。
+
+密码不落库：这里接一个可选的 password 参数（MVP），M1 后半段换 keyring。
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+from axon import AxonController
+
+from ..ssh.session import SshBackend
+from ..terminal.runtime import service
+from .store import ConnectionStore
+
+_store: ConnectionStore | None = None
+
+
+def store() -> ConnectionStore:
+    global _store
+    if _store is None:
+        _store = ConnectionStore()
+    return _store
+
+
+@AxonController("*", id="conn")
+class ConnectionController:
+    def list(self) -> list[dict[str, Any]]:
+        return store().list()
+
+    def save(self, profile: dict[str, Any]) -> dict[str, Any]:
+        try:
+            conn_id = store().save(profile)
+        except ValueError as exc:
+            return {"ok": False, "error": str(exc)}
+        return {"ok": True, "id": conn_id}
+
+    def delete(self, conn_id: int) -> dict[str, Any]:
+        return {"ok": store().delete(int(conn_id))}
+
+    def open_ssh(
+        self,
+        conn_id: int,
+        session: str,
+        cols: int = 100,
+        rows: int = 30,
+        password: str | None = None,
+    ) -> dict[str, Any]:
+        profile = store().get(int(conn_id))
+        if profile is None:
+            return {"ok": False, "error": f"连接 {conn_id} 不存在"}
+        try:
+            backend = SshBackend(
+                host=str(profile["host"]),
+                port=int(profile["port"] or 22),
+                username=str(profile["username"] or ""),
+                password=password,
+                key_path=profile.get("key_path") or None,
+                known_hosts=str(profile["known_hosts"] or "strict"),
+                cols=int(cols),
+                rows=int(rows),
+            )
+        except Exception as exc:  # noqa: BLE001 - 连不上要把原因原样给用户
+            return {"ok": False, "error": f"{type(exc).__name__}: {exc}"}
+        service().open(session, int(cols), int(rows), backend=backend)
+        return {"ok": True, "session": session, "name": profile["name"]}

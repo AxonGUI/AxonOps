@@ -28,7 +28,7 @@ class _QuietHandler(http.server.SimpleHTTPRequestHandler):
     表现为页面永远加载不出来（模块文档里踩过这个坑）。
     """
 
-    def log_message(self, format: str, *args: Any) -> None:  # noqa: A002 - 覆盖父类签名
+    def log_message(self, format: str, *args: Any) -> None:
         return
 
 
@@ -36,7 +36,7 @@ def web_root() -> Path:
     """找前端产物：先看 PyInstaller 的解包目录，再看源码树。"""
     candidates: list[Path] = []
     if hasattr(sys, "_MEIPASS"):
-        candidates.append(Path(getattr(sys, "_MEIPASS")) / "web" / "dist")
+        candidates.append(Path(sys._MEIPASS) / "web" / "dist")
     candidates.append(Path(__file__).resolve().parent.parent / "web" / "dist")
     for candidate in candidates:
         if (candidate / "index.html").is_file():
@@ -55,13 +55,19 @@ def serve_static(root: Path) -> tuple[socketserver.ThreadingTCPServer, str]:
     return httpd, f"http://127.0.0.1:{httpd.server_address[1]}/"
 
 
+_view: Any = None
+
+
 def create_app(*, show: bool = True, size: tuple[int, int] = (1280, 800)) -> AxonGUI:
     """建窗口、挂控制器、起静态服务。控制器必须在建窗口前 import（装饰器注册）。"""
-    import axonops.record.controller  # noqa: F401 - 注册 doc 控制器
+    import axonops.connections.controller
+    import axonops.record.controller
     import axonops.terminal.controller  # noqa: F401 - 注册 terminal 控制器
 
     httpd, url = serve_static(web_root())
     view = AxonGUI(WEB, url, {"crash_recovery": "reload"})
+    global _view
+    _view = view
     view.resize(*size)
     view.setWindowTitle("AxonOps")
     setattr(view, _STATIC_ATTR, httpd)  # 保活：关窗时 shutdown

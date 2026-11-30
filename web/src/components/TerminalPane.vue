@@ -4,7 +4,7 @@ import { Terminal } from "@xterm/xterm";
 import { onBeforeUnmount, onMounted, ref } from "vue";
 import { call, decodeChunk, hasBackend, on } from "../axon";
 
-const props = defineProps<{ session: string }>();
+const props = defineProps<{ session: string; kind?: "local" | "ssh"; connId?: number }>();
 const host = ref<HTMLDivElement | null>(null);
 let term: Terminal | null = null;
 let fit: FitAddon | null = null;
@@ -48,7 +48,17 @@ onMounted(async () => {
     term?.write(decodeChunk(chunk));
   });
 
-  await call("terminal", "open", [props.session, term.cols, term.rows]);
+  if (props.kind === "ssh" && props.connId) {
+    const result = await call<{ ok: boolean; error?: string }>("conn", "open_ssh", [
+      props.connId,
+      props.session,
+      term.cols,
+      term.rows,
+    ]);
+    if (!result?.ok) term.write(`\r\n[连接失败] ${result?.error ?? "未知错误"}\r\n`);
+  } else {
+    await call("terminal", "open", [props.session, term.cols, term.rows]);
+  }
   await syncSize();
 });
 

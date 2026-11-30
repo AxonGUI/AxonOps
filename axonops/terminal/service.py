@@ -10,7 +10,7 @@ import base64
 import contextlib
 import threading
 import time
-from typing import Callable
+from collections.abc import Callable
 
 from PySide6.QtCore import QObject
 
@@ -27,11 +27,13 @@ class TerminalSession(QObject):
         emit: Callable[[str, list[object]], object],
         cols: int = 100,
         rows: int = 30,
+        backend: Backend | None = None,
     ) -> None:
         super().__init__()
         self.session_id = session_id
         self._emit = emit
-        self.backend: Backend = create_backend(cols, rows)
+        # 本地终端与 SSH 只差一个 backend；连接在构造前建好，失败直接抛给调用方
+        self.backend: Backend = backend if backend is not None else create_backend(cols, rows)
         self._buf = bytearray()
         self._lock = threading.Lock()
         self._stop = threading.Event()
@@ -113,10 +115,16 @@ class TerminalService:
         self._emit = emit
         self.sessions: dict[str, TerminalSession] = {}
 
-    def open(self, session_id: str, cols: int = 100, rows: int = 30) -> TerminalSession:
+    def open(
+        self,
+        session_id: str,
+        cols: int = 100,
+        rows: int = 30,
+        backend: Backend | None = None,
+    ) -> TerminalSession:
         if session_id in self.sessions:
             return self.sessions[session_id]
-        session = TerminalSession(session_id, self._emit, cols, rows)
+        session = TerminalSession(session_id, self._emit, cols, rows, backend)
         session.start()
         self.sessions[session_id] = session
         return session

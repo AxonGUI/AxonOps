@@ -100,3 +100,16 @@ SFTP 走的是 `axon://` 资产 + Python 侧自己切块）。
 | `runJavaScript` 返回数组/对象时得到空字符串 | PySide6 6.11 的返回值序列化限制 | 统一 `JSON.stringify(...)` 再 `json.loads`；语句型脚本另走一个不包裹的通道 |
 | 窗口 `url()` 为空、页面空白 | 验收脚本为了抓 console 调了 `setPage(new Page(view))`，把已经开始的加载换掉了 | 不要事后换 page；要抓 console 就在建窗口前换 |
 | Chromium 起不来（root） | 容器里以 root 跑，sandbox 不可用 | 验收/CI 设 `QTWEBENGINE_DISABLE_SANDBOX=1`（生产不设） |
+
+## M1 第一片：SSH 会话（实现后读数）
+
+把 asyncssh 包进 `Backend` 抽象，复用 M0 的合帧/分片逻辑，终端代码一行没改。
+
+- 结构：`SshBackend` 起一个专用事件循环线程；读由后台协程搬进 `queue.Queue`，写与改窗口走 `call_soon_threadsafe`——同步的读线程和协程互相不阻塞。
+- known_hosts 三档：`strict`（`~/.ssh/known_hosts`，与 OpenSSH 共用）、`accept-new`（首次信任并写回）、`off`；非 22 端口写成 `[host]:port`。
+- `tools/accept_m1.py`（真通道，Linux offscreen）：**6/6**——`conn.save` 拿到 id、`conn.list` 含新档案、`conn.open_ssh` 建会话、`echo hello-m1` 回显到页面（30 字符）、accept-new 写入 known_hosts、`conn.delete` 删除。
+- 单测 `tests/test_ssh.py` 5 条（同进程 asyncssh 服务端当设备）：回显、resize 不炸、错密码 `PermissionDenied`、strict 拒未知主机、accept-new 记录后 strict 可连。
+- 三个真坑：
+  1. `close()` 不能等收尾协程的结果——协程里要 `loop.stop()`，外面 `.result()` 会互相等死。改成投递后不等，靠线程 join。
+  2. 关连接要传原始的 `conn`：先把 `self._conn = None` 再进协程，协程里读到的就是 None，结果连接没关、测服务端 `wait_closed()` 挂 5 秒。
+  3. Python 3.15 的惰性导入：`concurrent.futures.ThreadPoolExecutor` 若第一次在后台线程里取，拿到的是 `lazy_import` 对象而不是类（asyncssh 建服务端会用它），报 `'lazy_import' object is not callable`。主线程先建一个再销毁即可。

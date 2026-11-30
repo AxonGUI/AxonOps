@@ -11,6 +11,7 @@ from typing import Any
 
 from axon import AxonController, AxonEvent
 
+from . import search as search_mod
 from . import store
 
 
@@ -25,6 +26,7 @@ def _notify(action: str) -> None:
 @AxonController("*", id="doc")
 class DocumentController:
     def list(self) -> list[dict[str, Any]]:
+        search_mod.ensure_index()
         return store.listing()
 
     def create(self, title: str = "未命名记录") -> dict[str, Any]:
@@ -60,6 +62,10 @@ class DocumentController:
             return {"ok": False, "error": f"保存失败：{exc}"}
         _notify("saved")
         return {"ok": True, "id": document.id, "updated": document.updated}
+
+    def search(self, text: str, limit: int = 20) -> list[dict[str, Any]]:
+        """全文检索：标题与正文都算，返回带 `<mark>` 的片段。"""
+        return search_mod.search(text, limit)
 
     def delete(self, doc_id: str) -> dict[str, Any]:
         try:

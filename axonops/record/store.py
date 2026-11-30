@@ -77,12 +77,30 @@ class Document:
         return block
 
 
+def wal_for(path: Path) -> Path:
+    return Path(path).with_suffix(".mdoc.wal")
+
+
 def save(document: Document, path: Path) -> Path:
-    """原子写：同目录临时文件 + os.replace（Windows 上目标被占用会抛，交给上层提示）。"""
+    """写前日志 + 原子替换。
+
+    先写 `<name>.mdoc.wal`（同一份内容）再 `os.replace`，替换成功后删掉日志。
+    进程在两步之间被杀，下次 `listing()`/`load()` 会用日志补回——宁可重写一遍，
+    也不要出现「文件半截」这种把记录直接弄丢的情况。
+    """
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     document.updated = datetime.now(UTC).isoformat(timespec="seconds")
     payload = json.dumps(document.to_json(), ensure_ascii=False, indent=2)
+    wal = wal_for(path)
+    _write_atomic(wal, payload)
+    _write_atomic(path, payload)
+    with contextlib.suppress(OSError):
+        wal.unlink()
+    return path
+
+
+def _write_atomic(path: Path, payload: str) -> None:
     fd, tmp_name = tempfile.mkstemp(prefix=".mdoc-", suffix=".tmp", dir=str(path.parent))
     try:
         with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as handle:
@@ -93,7 +111,27 @@ def save(document: Document, path: Path) -> Path:
         with contextlib.suppress(OSError):
             os.unlink(tmp_name)
         raise
-    return path
+
+
+def recover(path: Path) -> bool:
+    """日志补写：日志存在且主文件缺失/更旧时用它恢复，返回是否动过文件。"""
+    path = Path(path)
+    wal = wal_for(path)
+    if not wal.exists():
+        return False
+    try:
+        payload = wal.read_text(encoding="utf-8")
+        json.loads(payload)  # 半截日志不认
+    except (OSError, json.JSONDecodeError):
+        with contextlib.suppress(OSError):
+            wal.unlink()
+        return False
+    stale = not path.exists() or wal.stat().st_mtime > path.stat().st_mtime
+    if stale:
+        _write_atomic(path, payload.rstrip("\n"))
+    with contextlib.suppress(OSError):
+        wal.unlink()
+    return stale
 
 
 def load(path: Path) -> Document:
@@ -123,6 +161,8 @@ def path_for(doc_id: str) -> Path:
 
 def listing() -> list[dict[str, Any]]:
     items: list[dict[str, Any]] = []
+    for wal in records_dir().glob("*.mdoc.wal"):
+        recover(wal.with_suffix(""))
     for path in sorted(records_dir().glob("*.mdoc"), key=lambda p: p.stat().st_mtime, reverse=True):
         try:
             doc = load(path)

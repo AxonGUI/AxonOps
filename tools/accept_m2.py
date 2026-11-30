@@ -114,6 +114,33 @@ def check_staging(app: Any, view: Any) -> Check:
         return Check("暂存片段能传送到记录", False, f"{exc!r}")
 
 
+def check_search(app: Any, view: Any) -> Check:
+    """全文检索：正文里的关键词能在搜索框里搜到。"""
+    try:
+        created = _call(app, view, "doc", "create", ["搜索目标"])
+        doc_id = str((created or {}).get("id") or "")
+        switch_to_record(app, view)
+        _wait(app, view, "typeof window.__recordOpen === 'function'", 10.0)
+        _js_raw(app, view, f"window.__recordOpen({doc_id!r})", 2.0)
+        _wait(app, view, f"(window.__recordState && window.__recordState().id) === {doc_id!r}", 10.0)
+        _js_raw(app, view, "window.__recordSet('<p>Gi0/9 链路抖动 zzqqxx</p>')", 2.0)
+        _js_raw(app, view, "window.__recordFlush()", 2.0)
+        time.sleep(0.6)
+        _js_raw(app, view, "void window.__recordSearch('zzqqxx')", 3.0)
+        try:
+            _wait(app, view, "window.__searchHits && window.__searchHits() > 0", 15.0)
+            ok = True
+            detail = f"hits={_js(app, view, 'window.__searchHits()')}"
+        except Exception:  # noqa: BLE001
+            ok = False
+            detail = "搜索结果为空"
+        _js_raw(app, view, "window.__recordSearch('')", 2.0)
+        _call(app, view, "doc", "delete", [doc_id])
+        return Check("记录能按正文搜索", ok, detail)
+    except Exception as exc:  # noqa: BLE001
+        return Check("记录能按正文搜索", False, f"{exc!r}")
+
+
 def check_delete(app: Any, view: Any) -> Check:
     try:
         created = _call(app, view, "doc", "create", ["M2 待删"])
@@ -149,6 +176,7 @@ def main() -> int:
         check_create(app, view),
         check_edit_and_save(app, view),
         check_staging(app, view),
+        check_search(app, view),
         check_delete(app, view),
     ]
     view.close()

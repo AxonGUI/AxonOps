@@ -44,3 +44,18 @@ def test_load_rejects_garbage(tmp_path: Path) -> None:
     path.write_text('{"v": 99}', encoding="utf-8")
     with pytest.raises(ValueError):
         store.load(path)
+
+
+def test_wal_recovers_missing_document(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """模拟「写完日志、还没替换文件就被杀」：下次 listing 用日志补回。"""
+    monkeypatch.setenv("AXONOPS_HOME", str(tmp_path))
+    document = store.new("崩溃前")
+    document.html = "<p>还在</p>"
+    path = store.path_for(document.id)
+    payload = store.json.dumps(document.to_json(), ensure_ascii=False, indent=2)
+    store._write_atomic(store.wal_for(path), payload)  # 只写日志，不写主文件
+    assert not path.exists()
+    assert [item["id"] for item in store.listing()] == [document.id]
+    assert path.exists()
+    assert not store.wal_for(path).exists()
+    assert store.load(path).html == "<p>还在</p>"

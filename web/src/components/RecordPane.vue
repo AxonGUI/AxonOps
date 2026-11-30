@@ -12,6 +12,8 @@ const currentId = ref("");
 const title = ref("");
 const status = ref("未打开文档");
 const saving = ref(false);
+const query = ref("");
+const hits = ref<{ id: string; title: string; snippet: string }[]>([]);
 
 const editor = useEditor({
   content: "<p></p>",
@@ -21,6 +23,26 @@ const editor = useEditor({
 
 let timer: number | undefined;
 const dirty = computed(() => Boolean(currentId.value) && !saving.value);
+
+/** FTS5 的 snippet 只允许 <mark>，其余标签一律剥掉再渲染。 */
+function snippetHtml(text: string): string {
+  return text.replace(/<(?!\/?mark>)[^>]*>/g, "");
+}
+
+function resetSearch() {
+  query.value = "";
+  hits.value = [];
+}
+
+async function runSearch() {
+  const text = query.value.trim();
+  if (!text) {
+    hits.value = [];
+    return;
+  }
+  const found = await call("doc", "search", [text]);
+  hits.value = Array.isArray(found) ? found : [];
+}
 
 async function refresh() {
   const list = (await call<DocItem[]>("doc", "list", [])) ?? [];
@@ -124,6 +146,12 @@ onMounted(() => {
   w.__recordFlush = () => flush();
   w.__recordOpen = (id: string) => openDoc(id);
   w.__recordInsertStaged = () => insertStaged();
+  w.__searchHits = () => hits.value.length;
+  w.__recordSearch = async (text: string) => {
+    query.value = text;
+    await runSearch();
+    return hits.value.length;
+  };
   w.__stagedCount = () => staging.items.length;
   w.__recordState = () => ({ id: currentId.value, title: title.value, status: status.value });
 });
@@ -137,20 +165,33 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="record" data-region="record">
-    <aside class="tree">
-      <button class="new" @click="createDoc">＋ 新建记录</button>
-      <ul>
-        <li
-          v-for="item in docs"
-          :key="item.id"
-          :class="{ active: item.id === currentId }"
-          @click="openDoc(item.id)"
-        >
-          <span class="name">{{ item.title }}</span>
-          <span class="del" title="删除" @click="removeDoc(item.id, $event)">×</span>
+    <aside class="tree" data-region="tree">
+      <div class="search">
+        <input v-model="query" placeholder="搜索正文…" @input="runSearch" />
+        <button v-if="query" class="quiet" @click="resetSearch">×</button>
+      </div>
+      <ul v-if="query" class="results">
+        <li v-for="hit in hits" :key="hit.id" @click="openDoc(hit.id)">
+          <span class="name">{{ hit.title }}</span>
+          <span class="snippet" v-html="snippetHtml(hit.snippet)"></span>
         </li>
+        <li v-if="!hits.length" class="empty">没有匹配的记录</li>
       </ul>
-      <p v-if="!docs.length" class="empty">还没有记录</p>
+      <template v-else>
+        <button class="new" @click="createDoc">＋ 新建记录</button>
+        <ul>
+          <li
+            v-for="item in docs"
+            :key="item.id"
+            :class="{ active: item.id === currentId }"
+            @click="openDoc(item.id)"
+          >
+            <span class="name">{{ item.title }}</span>
+            <span class="del" title="删除" @click="removeDoc(item.id, $event)">×</span>
+          </li>
+        </ul>
+        <p v-if="!docs.length" class="empty">还没有记录</p>
+      </template>
     </aside>
 
     <section class="editor">
@@ -181,6 +222,44 @@ onBeforeUnmount(() => {
   border-right: 1px solid #1c1c20;
   padding: 8px;
   overflow: auto;
+}
+.search {
+  display: flex;
+  gap: 4px;
+  padding: 6px 8px;
+  border-bottom: 1px solid #1c1c20;
+}
+.search input {
+  flex: 1;
+  min-width: 0;
+  background: #141418;
+  border: 1px solid #2a2a31;
+  color: #d7d7de;
+  border-radius: 4px;
+  padding: 4px 6px;
+  font-size: 12px;
+}
+.results li {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px 8px;
+  border-bottom: 1px solid #17171b;
+  cursor: pointer;
+}
+.results li:hover {
+  background: #1a1a20;
+}
+.results .snippet {
+  color: #8b949e;
+  font-size: 11px;
+  line-height: 1.4;
+}
+.results :deep(mark) {
+  background: #d29922;
+  color: #000;
+  padding: 0 1px;
+  border-radius: 2px;
 }
 .new {
   width: 100%;

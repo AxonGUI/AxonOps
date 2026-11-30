@@ -36,6 +36,10 @@ class PluginController:
     def uninstall(self, plugin_id: str) -> dict[str, Any]:
         return registry.uninstall(plugin_id)
 
+    def web_scripts(self) -> builtins.list[dict[str, str]]:
+        """已启用插件的 Web 渲染器源码（前端注入后调用 registerRichBlock）。"""
+        return registry.web_scripts()
+
     def actions(self, plugin_id: str) -> builtins.list[str]:
         return registry.actions(plugin_id)
 

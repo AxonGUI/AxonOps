@@ -22,6 +22,8 @@ from ..paths import state_dir
 from .manifest import ManifestError, PluginManifest, load_manifest
 
 DEFAULT_ENABLED = True
+# 单个渲染器源码上限：够写一个几百行的渲染函数，又不至于把整页卡住
+MAX_WEB_BYTES = 256 * 1024
 
 
 @dataclass
@@ -188,6 +190,35 @@ class PluginRegistry:
                 )
             )
         return views
+
+    def web_scripts(self) -> list[dict[str, str]]:
+        """已启用插件里声明了 `entry.web` 的渲染器源码。
+
+        为什么把源码交给前端 eval，而不是起一个静态服务：插件目录在用户数据目录里，
+        与打包后的 web 根不在一起；起服务要处理路径穿越与端口。源码体积有上限、
+        只来自用户自己装的插件，直接注入更简单，也更容易在验收里断言。
+        """
+        self.scan()
+        state = _load_state()
+        out: list[dict[str, str]] = []
+        for plugin_id in sorted(self._manifests):
+            manifest = self._manifests[plugin_id]
+            if not state.get(plugin_id, DEFAULT_ENABLED):
+                continue
+            rel = str(manifest.entry.get("web") or "").strip()
+            if not rel or manifest.root is None:
+                continue
+            path = (manifest.root / rel).resolve()
+            if not str(path).startswith(str(manifest.root.resolve())):
+                continue  # 越界路径：宁可少一个渲染器，也不读用户目录外的文件
+            try:
+                source = path.read_text(encoding="utf-8")
+            except OSError:
+                continue
+            if len(source) > MAX_WEB_BYTES:
+                continue
+            out.append({"id": plugin_id, "source": source})
+        return out
 
     # ---- 安装 / 卸载 ----
     def install_zip(self, zip_path: str, *, replace: bool = False) -> dict[str, Any]:

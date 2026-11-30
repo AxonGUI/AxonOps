@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { onMounted, ref, watch } from "vue";
 import AiPane from "./components/AiPane.vue";
+import { installRichBlocksBridge } from "./richBlocks";
 import DevicesPane from "./components/DevicesPane.vue";
 import RecordPane from "./components/RecordPane.vue";
 import RunDrawer from "./components/RunDrawer.vue";
@@ -40,7 +41,26 @@ function onConnect(payload: { session: string; connId: number; name: string; pro
   tab.value = "terminal";
 }
 
+/** 插件声明的 Web 渲染器：源码由 Python 侧读出（在用户数据目录，和打包后的 web 根不在一起）。 */
+async function loadPluginRenderers(): Promise<void> {
+  try {
+    const scripts = (await call<Array<{ id: string; source: string }>>("plugin", "web_scripts", [])) ?? [];
+    for (const item of scripts) {
+      try {
+        new Function(item.source)();
+      } catch (error) {
+        console.warn(`插件 ${item.id} 的渲染器执行失败：`, error);
+      }
+    }
+    window.dispatchEvent(new CustomEvent("axonops:richblocks-changed"));
+  } catch {
+    // 纯网页形态没有后端，忽略
+  }
+}
+
 onMounted(() => {
+  installRichBlocksBridge();
+  void loadPluginRenderers();
   const w = window as unknown as Record<string, unknown>;
   w.__termText = "";
   w.__centerTab = (value: CenterTab) => {

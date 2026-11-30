@@ -15,7 +15,7 @@ from axonops.plugins.manifest import ManifestError, load_manifest
 from axonops.plugins.registry import PluginRegistry
 
 
-def _write_plugin(root: Path, plugin_id: str, extra: dict | None = None) -> Path:
+def _write_plugin(root: Path, plugin_id: str, extra: dict[str, object] | None = None) -> Path:
     folder = root / "plugins" / plugin_id
     folder.mkdir(parents=True, exist_ok=True)
     manifest = {
@@ -186,3 +186,39 @@ def test_permission_gate(home: Path) -> None:
     declared = PluginHost(load_manifest(declared_folder / "plugin.json"))
     declared.require("network")  # 不抛
     assert declared.has("network") is True
+
+
+def test_web_scripts_only_for_enabled_plugins(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Web 渲染器：只给启用的插件、只读插件目录内的文件、超限跳过。"""
+    monkeypatch.setenv("AXONOPS_HOME", str(tmp_path))
+
+    from axonops.plugins.registry import PluginRegistry
+
+    plugin_dir = tmp_path / "plugins" / "pretty"
+    plugin_dir.mkdir(parents=True)
+    (plugin_dir / "plugin.json").write_text(
+        '{"id":"pretty","name":"P","version":"1.0.0","api":"1","contributes":{},"entry":{"web":"renderer.js"}}',
+        encoding="utf-8",
+    )
+    (plugin_dir / "renderer.js").write_text("AXON_TEST_MARKER", encoding="utf-8")
+    reg = PluginRegistry()
+
+    scripts = reg.web_scripts()
+    assert [item["id"] for item in scripts] == ["pretty"]
+    assert "AXON_TEST_MARKER" in scripts[0]["source"]
+
+    assert reg.set_enabled("pretty", False)["ok"] is True
+    assert reg.web_scripts() == []
+
+    # 越界路径：entry.web 指到插件目录之外，必须读不到
+    reg.set_enabled("pretty", True)
+    outside = tmp_path / "secret.js"
+    outside.write_text("SECRET", encoding="utf-8")
+    (plugin_dir / "plugin.json").write_text(
+        '{"id":"pretty","name":"P","version":"1.0.0","api":"1","contributes":{},"entry":{"web":"../../secret.js"}}',
+        encoding="utf-8",
+    )
+    reg2 = PluginRegistry()
+    assert reg2.web_scripts() == []

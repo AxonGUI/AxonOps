@@ -89,6 +89,9 @@ jobs:
           AXONOPS_TEST_HOOKS: "1"
         shell: bash
         run: uv run python tools/accept_terminal_encoding.py
+      - name: 插件渲染器验收
+        run: uv run python tools/accept_plugin_renderer.py
+
       - name: 终端搜索验收（真窗口，搜得到/搜不到）
         env:
           QTWEBENGINE_DISABLE_SANDBOX: "1"

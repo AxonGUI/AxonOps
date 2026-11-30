@@ -214,3 +214,7 @@ class SshBackend(Backend):
             self._loop.call_soon_threadsafe(lambda: asyncio.ensure_future(self._shutdown(conn)))
         if self._thread.is_alive():
             self._thread.join(2.0)
+        # 必须显式关掉事件循环：留着等 GC 会在别的线程里触发 proactor 的
+        # close()，Windows 上会卡死在 _poll（CI 实测：上传挂 600s）
+        with contextlib.suppress(RuntimeError, Exception):
+            self._loop.close()

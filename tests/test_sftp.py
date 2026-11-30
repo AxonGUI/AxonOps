@@ -53,7 +53,8 @@ class _Device:
         self.port = 0
         self._server: Any = None
         self._ready = threading.Event()
-        threading.Thread(target=self._run, daemon=True).start()
+        self._thread = threading.Thread(target=self._run, daemon=True)
+        self._thread.start()
         assert self._ready.wait(10)
 
     def _run(self) -> None:
@@ -93,7 +94,13 @@ class _Device:
 
         asyncio.run_coroutine_threadsafe(_close(), self.loop).result(timeout=5)
         self.loop.call_soon_threadsafe(self.loop.stop)
-        threading.Thread(target=lambda: None).start()
+        if hasattr(self, "_thread"):
+            self._thread.join(5)
+        # 不显式 close 的话，GC 在别的线程里关 proactor 会卡住（CI 实测 600s 超时）
+        import contextlib as _ctx
+
+        with _ctx.suppress(Exception):
+            self.loop.close()
 
 
 @pytest.fixture()

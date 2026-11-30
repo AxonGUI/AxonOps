@@ -25,7 +25,7 @@ class Session(Protocol):
 | 协议 | 库 | 选它的理由 | 备注 |
 | --- | --- | --- | --- |
 | SSH | `asyncssh` | asyncio 原生；客户端+**服务端**（自带测试夹具）；SFTP/端口转发/多路复用齐全 | 许可证 EPL-2.0（见 10） |
-| Telnet | `telnetlib3` | 标准库 `telnetlib` 已在 3.13 移除；它是 asyncio 实现 | 处理 IAC 协商、NAWS 窗口大小 |
+| Telnet | 自实现（asyncio 直连） | 标准库 `telnetlib` 已在 3.13 移除；`telnetlib3` 只用到它的一小块 IAC 状态机，自己写 80 行更可控（也少一个依赖） | 只答必答的协商：SGA 接受、NAWS 回窗口大小、其余 WONT/DONT；`argon` 见下 |
 | 串口 | `pyserial` + `pyserial-asyncio` | 事实标准；跨平台 | Windows 下 COM 口、Linux `/dev/ttyUSB*`；波特率/校验/流控可配 |
 | 本地终端 | **`pywinpty`（Windows ConPTY，P0）** / `pty`（POSIX，P1） | xterm 要一个真 PTY 才能跑 vim/top；Windows 是首发平台，ConPTY 是硬要求 | 用 `pexpect` 风格的 spawn，不做自研；无 ConPTY 的老系统**明确不支持**而不是退回管道（[15](15-windows.md)） |
 

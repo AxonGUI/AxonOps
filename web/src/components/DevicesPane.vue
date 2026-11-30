@@ -3,7 +3,7 @@ import { onMounted, onUnmounted, ref } from "vue";
 import { call, hasBackend, on } from "../axon";
 
 defineProps<{ active: string }>();
-const emit = defineEmits<{ (e: "connect", payload: { session: string; connId: number; name: string }): void }>();
+const emit = defineEmits<{ (e: "connect", payload: { session: string; connId: number; name: string; protocol: string }): void }>();
 
 interface Profile {
   id: number;
@@ -13,6 +13,7 @@ interface Profile {
   username: string;
   auth: string;
   known_hosts: string;
+  protocol?: string;
 }
 
 interface TransferItem {
@@ -29,7 +30,10 @@ const profiles = ref<Profile[]>([]);
 const transfers = ref<TransferItem[]>([]);
 const error = ref("");
 const formOpen = ref(false);
-const form = ref({ name: "", host: "", port: 22, username: "", auth: "agent", known_hosts: "strict", password: "" });
+const form = ref<{
+  name: string; host: string; port: number; username: string;
+  auth: string; known_hosts: string; password: string; protocol: string;
+}>({ name: "", host: "", port: 22, username: "", auth: "agent", known_hosts: "strict", password: "", protocol: "ssh" });
 
 async function refresh() {
   if (!hasBackend()) return;
@@ -58,8 +62,13 @@ async function save() {
     return;
   }
   formOpen.value = false;
-  form.value = { name: "", host: "", port: 22, username: "", auth: "agent", known_hosts: "strict", password: "" };
+  form.value = { name: "", host: "", port: 22, username: "", auth: "agent", known_hosts: "strict", password: "", protocol: "ssh" };
   await refresh();
+}
+
+function onProtocol() {
+  // 切换协议时把端口带到默认值，省得用户忘了改（23/22 都是常见默认）
+  form.value.port = form.value.protocol === "telnet" ? 23 : 22;
 }
 
 async function remove(id: number) {
@@ -82,10 +91,14 @@ defineExpose({ refresh });
       <input v-model="form.name" placeholder="名称" required />
       <input v-model="form.host" placeholder="主机" required />
       <div class="row">
+        <select v-model="form.protocol" data-testid="conn-protocol" @change="onProtocol">
+          <option value="ssh">SSH</option>
+          <option value="telnet">Telnet</option>
+        </select>
         <input v-model.number="form.port" type="number" min="1" max="65535" />
         <input v-model="form.username" placeholder="用户名" />
       </div>
-      <div class="row">
+      <div class="row" v-if="form.protocol === 'ssh'">
         <input
           v-if="form.auth === 'password'"
           v-model="form.password"
@@ -117,7 +130,7 @@ defineExpose({ refresh });
     </section>
 
     <ul class="list">
-      <li :class="{ on: active === 'local' }" @click="emit('connect', { session: 'local', connId: 0, name: '本机' })">
+      <li :class="{ on: active === 'local' }" @click="emit('connect', { session: 'local', connId: 0, name: '本机', protocol: 'local' })">
         <span class="name">本机</span>
         <span class="kind">pty / ConPTY</span>
       </li>
@@ -125,10 +138,10 @@ defineExpose({ refresh });
         v-for="p in profiles"
         :key="p.id"
         :class="{ on: active === `ssh-${p.id}` }"
-        @click="emit('connect', { session: `ssh-${p.id}`, connId: p.id, name: p.name })"
+        @click="emit('connect', { session: `conn-${p.id}`, connId: p.id, name: p.name, protocol: p.protocol || 'ssh' })"
       >
         <span class="name">{{ p.name }}</span>
-        <span class="kind">{{ p.username }}@{{ p.host }}:{{ p.port }}</span>
+        <span class="kind">{{ p.protocol === 'telnet' ? 'telnet' : 'ssh' }} · {{ p.username || '—' }}@{{ p.host }}:{{ p.port }}</span>
         <button class="del" title="删除" @click.stop="remove(p.id)">×</button>
       </li>
     </ul>

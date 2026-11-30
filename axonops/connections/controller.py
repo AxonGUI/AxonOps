@@ -13,6 +13,7 @@ from axon import AxonController
 from .. import secrets
 from ..ssh.session import SshBackend
 from ..ssh.sftp import SshSftp
+from ..telnet.session import TelnetBackend
 from ..terminal.runtime import service, web_name
 from ..transfers import transfers
 from .store import ConnectionStore
@@ -80,6 +81,25 @@ class ConnectionController:
             return {"ok": False, "error": f"{type(exc).__name__}: {exc}"}
         service().open(session, int(cols), int(rows), backend=backend)
         return {"ok": True, "session": session, "name": profile["name"]}
+
+    def open_telnet(
+        self, conn_id: int, session: str, cols: int = 100, rows: int = 30
+    ) -> dict[str, Any]:
+        """Telnet 设备：没有认证，连上就是登录提示符。"""
+        profile = store().get(int(conn_id))
+        if profile is None:
+            return {"ok": False, "error": f"连接 {conn_id} 不存在"}
+        try:
+            backend = TelnetBackend(
+                host=str(profile["host"]),
+                port=int(profile["port"] or 23),
+                cols=int(cols),
+                rows=int(rows),
+            )
+        except Exception as exc:  # noqa: BLE001 - 连不上要把原因原样给用户
+            return {"ok": False, "error": f"{type(exc).__name__}: {exc}"}
+        service().open(session, int(cols), int(rows), backend)
+        return {"ok": True, "session": session}
 
     def upload(
         self,

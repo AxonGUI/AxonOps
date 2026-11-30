@@ -108,7 +108,7 @@ Windows：用 `com0com` 虚拟串口（CI 上跳过，标 `skip(platform)`，与
 
 ### M1 真设备（2–3 周）✅
 
-- SSH（密码/密钥/agent）、设备库、会话标签、断线重连；
+- SSH（密码/密钥/agent）、Telnet（IAC 状态机、NAWS 窗口）、设备库、会话标签；断线重连未做；
 - xterm 全功能（搜索、字号、复制粘贴、GBK）；
 - SFTP 双栏 + 队列 + 断点续传；
 - 终端适配器接进 RecordHub（`command`/`output`/命令对）；
@@ -190,7 +190,7 @@ RDP/VNC、云端同步、移动端、多租户堡垒机、自动更新。这五�
 | 里程碑 | 状态 | 说明 |
 | --- | --- | --- |
 | M0 骨架 | ✅ | 三区、本地终端、`.mdoc` 存储，`accept_m0` 5/5 |
-| M1 真设备 | ✅ 主干 | SSH（密码/密钥/agent/known_hosts 三档）、SFTP 分块与断点续传、传输列表；跳板链/Telnet/串口未做 |
+| M1 真设备 | ✅ 主干 | SSH（密码/密钥/agent/known_hosts 三档）、Telnet（IAC 协商 + NAWS）、SFTP 分块与断点续传、传输列表；跳板链/串口未做 |
 | M2 记录页 | ✅ 主干 | 文件树、TipTap、自动保存、FTS5、写前日志、块模型、传送插件；拖拽/版本 diff 未做 |
 | M3 插件 | ✅ 主干 | 清单校验、权限、安装/卸载、动作按钮、示例插件；Web 侧渲染器注册未做 |
 | M4 自动化 | ✅ 主干 | 子进程 runner、参数、串行队列、用例结果入记录；运行中心抽屉未做 |
@@ -198,3 +198,11 @@ RDP/VNC、云端同步、移动端、多租户堡垒机、自动更新。这五�
 | M6 打包 | ✅ 主干 | PyInstaller 三平台、冒烟、release 流程；图标/首启引导/网络工具箱未做 |
 
 验证口径：`pytest -q` 52 passed、`accept_m0` 5/5、`accept_m1` 8/8、`accept_m2` 14/14、`mypy --strict` 0、`ruff` 0、CI 9 个 check 在 Windows 与 Linux 各跑一遍。
+
+### M1 补充：Telnet（2026-11-30）
+
+没有引 `telnetlib3`：只用到 IAC 状态机的一小块，自己写 80 行更好控——`axonops/telnet/session.py` 的 `TelnetFilter` 是纯函数（喂字节 → 应用数据 + 要回的协商字节），单独可测。
+
+协商策略是「只答应必须答的」：SGA 接受（否则很多设备不发数据）、NAWS 回窗口大小（`resize()` 时重发）、其余一律 `WONT/DONT`（包括 ECHO——回显由设备负责）。真的乱答应一堆选项，设备反而会等你进入某个子模式。
+
+读数：`tests/test_telnet.py` 7 条（含 0xFF 转义、子协商不泄漏、NAWS 往返）、`accept_m1.py` 9/9（新增「Telnet 能连上并回显」：终端里看不到任何 0xFF 协商字节）。

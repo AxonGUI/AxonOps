@@ -43,6 +43,7 @@ class TerminalSession(QObject):
         self._flush_thread = threading.Thread(
             target=self._flush_loop, name=f"flush-{session_id}", daemon=True
         )
+        self.bytes_in = 0
         self.bytes_out = 0
         self.frames = 0
         self.started_at = time.monotonic()
@@ -83,6 +84,7 @@ class TerminalSession(QObject):
 
     # ---- 前端调用 ----
     def write(self, data: bytes) -> None:
+        self.bytes_in += len(data)
         self.backend.write(data)
 
     def resize(self, cols: int, rows: int) -> None:
@@ -113,7 +115,8 @@ class TerminalSession(QObject):
     def stats(self) -> dict[str, object]:
         return {
             "session": self.session_id,
-            "bytes": self.bytes_out,
+            "bytes_in": self.bytes_in,
+            "bytes_out": self.bytes_out,
             "frames": self.frames,
             "elapsed": round(time.monotonic() - self.started_at, 3),
         }

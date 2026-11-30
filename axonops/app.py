@@ -74,6 +74,7 @@ def create_app(*, show: bool = True, size: tuple[int, int] = (1280, 800)) -> Axo
     import axonops.ai.controller
     import axonops.connections.controller
     import axonops.float_controller
+    import axonops.net.controller
     import axonops.plugins.controller
     import axonops.record.controller
     import axonops.terminal.controller

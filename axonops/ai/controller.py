@@ -254,10 +254,26 @@ class AIController:
                 (cid, body, time.time()),
             )
             history = _history(conn, cid)
+        from axonops.ai.tools import TOOLS, tool_schemas
+
         try:
-            answer = chosen.complete(history)
+            completion = chosen.complete(history, tools=tool_schemas())
         except ProviderError as exc:
             return {"ok": False, "error": str(exc)}
+        # 模型请求的工具调用一律走 propose：白工具立即执行、红工具挂起等确认，
+        # 两条都写审计。模型自己永远拿不到「直接执行」的通道。
+        handled: list[dict[str, Any]] = []
+        for call in completion.tool_calls:
+            spec = TOOLS.get(call.name)
+            if spec is None:
+                handled.append({"tool": call.name, "error": "未知工具"})
+                continue
+            if not _tool_enabled(call.name):
+                handled.append({"tool": call.name, "error": "工具没有打开"})
+                continue
+            result = self.propose(call.name, json.dumps(call.arguments, ensure_ascii=False))
+            handled.append({"tool": call.name, **result})
+        answer = completion.text or ("（模型请求了工具，等你确认）" if handled else "")
         with _db() as conn:
             conn.execute(
                 "INSERT INTO messages(conversation_id, role, content, created) VALUES(?, 'assistant', ?, ?)",
@@ -266,7 +282,11 @@ class AIController:
             rows = conn.execute(
                 "SELECT role, content FROM messages WHERE conversation_id = ? ORDER BY id", (cid,)
             ).fetchall()
-        return {"ok": True, "messages": [{"role": str(r["role"]), "content": str(r["content"])} for r in rows]}
+        return {
+            "ok": True,
+            "messages": [{"role": str(r["role"]), "content": str(r["content"])} for r in rows],
+            "tool_calls": handled,
+        }
 
 
 AI = AIController()

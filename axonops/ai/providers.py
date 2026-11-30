@@ -9,12 +9,26 @@ from __future__ import annotations
 import json
 import urllib.error
 import urllib.request
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Protocol
 
 
 class ProviderError(RuntimeError):
     """提供方不可用/返回不可解析。"""
+
+
+@dataclass(frozen=True)
+class ToolCall:
+    """模型请求的工具调用。只当"提议"，执行与否由确认门决定。"""
+
+    name: str
+    arguments: dict[str, object] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class Completion:
+    text: str
+    tool_calls: list[ToolCall] = field(default_factory=list)
 
 
 class Provider(Protocol):
@@ -23,7 +37,9 @@ class Provider(Protocol):
 
     def available(self) -> bool: ...
 
-    def complete(self, messages: list[dict[str, str]]) -> str: ...
+    def complete(
+        self, messages: list[dict[str, str]], tools: list[dict[str, object]] | None = None
+    ) -> Completion: ...
 
 
 @dataclass(frozen=True)
@@ -36,9 +52,22 @@ class ScriptedProvider:
     def available(self) -> bool:
         return True
 
-    def complete(self, messages: list[dict[str, str]]) -> str:
+    def complete(
+        self, messages: list[dict[str, str]], tools: list[dict[str, object]] | None = None
+    ) -> Completion:
+        del tools  # scripted 提供方不看 tools，参数保留是为了满足协议
         last = next((m["content"] for m in reversed(messages) if m.get("role") == "user"), "")
-        return self.reply.format(last=last)
+        # 测试/演示用的「工具调用」语法：USE_TOOL <name> {json}
+        marker = "USE_TOOL "
+        if marker in last:
+            tail = last.split(marker, 1)[1].strip()
+            name, _, raw = tail.partition(" ")
+            try:
+                arguments = json.loads(raw) if raw.strip() else {}
+            except json.JSONDecodeError:
+                arguments = {}
+            return Completion(text=f"（scripted）要用 {name}", tool_calls=[ToolCall(name=name, arguments=arguments)])
+        return Completion(text=self.reply.format(last=last))
 
 
 @dataclass(frozen=True)
@@ -54,14 +83,17 @@ class OpenAICompatibleProvider:
     def available(self) -> bool:
         return bool(self.base_url and self.model)
 
-    def complete(self, messages: list[dict[str, str]]) -> str:
-        body = json.dumps(
-            {"model": self.model, "messages": messages, "stream": False},
-            ensure_ascii=False,
-        ).encode("utf-8")
+    def complete(
+        self, messages: list[dict[str, str]], tools: list[dict[str, object]] | None = None
+    ) -> Completion:
+        body: dict[str, object] = {"model": self.model, "messages": messages, "stream": False}
+        if tools:
+            body["tools"] = tools
+            body["tool_choice"] = "auto"
+        payload_bytes = json.dumps(body, ensure_ascii=False).encode("utf-8")
         request = urllib.request.Request(
             self.base_url.rstrip("/") + "/chat/completions",
-            data=body,
+            data=payload_bytes,
             method="POST",
             headers={
                 "Content-Type": "application/json",
@@ -74,7 +106,18 @@ class OpenAICompatibleProvider:
         except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as exc:
             raise ProviderError(f"模型端点不可用：{exc}") from exc
         try:
-            content = payload["choices"][0]["message"]["content"]
+            message = payload["choices"][0]["message"]
         except (KeyError, IndexError, TypeError) as exc:
-            raise ProviderError("模型返回里没有 choices[0].message.content") from exc
-        return str(content)
+            raise ProviderError("模型返回里没有 choices[0].message") from exc
+        calls: list[ToolCall] = []
+        for item in message.get("tool_calls") or []:
+            function = (item or {}).get("function") or {}
+            name = str(function.get("name") or "")
+            if not name:
+                continue
+            try:
+                arguments = json.loads(function.get("arguments") or "{}")
+            except json.JSONDecodeError:
+                arguments = {}
+            calls.append(ToolCall(name=name, arguments=arguments))
+        return Completion(text=str(message.get("content") or ""), tool_calls=calls)

@@ -100,3 +100,22 @@ def audit(tool: str, risk: str, args: dict[str, Any], outcome: str, result: Any 
                 None if result is None else json.dumps(result, ensure_ascii=False)[:4000],
             ),
         )
+
+
+def tool_schemas() -> list[dict[str, object]]:
+    """把工具表转成 OpenAI 兼容的 tools 数组。
+
+    参数声明是给模型的"提示"，不是校验：真正的参数校验在执行时做，
+    因为模型完全可能编出 schema 里没有的字段。
+    """
+    return [
+        {
+            "type": "function",
+            "function": {
+                "name": spec.name,
+                "description": f"[{spec.risk}] {spec.description}",
+                "parameters": {"type": "object", "properties": {}, "additionalProperties": True},
+            },
+        }
+        for spec in TOOLS.values()
+    ]

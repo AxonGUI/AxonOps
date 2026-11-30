@@ -79,6 +79,50 @@ EPL-2.0 是弱 copyleft：修改 asyncssh 源码本身需要开源修改；**通
 | 版本 | 三平台（Win x64 / Linux x64 / macOS arm64） | 与 Axon 客户端同一套发布经验 |
 | 自动更新 | 不做（首版） | 引入更新器会带来签名/权限问题 |
 
+### 为什么是 PyInstaller（而不是别的）
+
+硬约束：① QtWebEngine 的三平台资源要进包（Qt 的 `resources/`、`locales/`、`QtWebEngineProcess`）；
+② 用户机器上不能有 Python；③ 构建要能在 CI 里分钟级跑完；④ 插件系统要在运行时
+`import` 用户目录下的 `.py`。
+
+| 方案 | 产物 | 启动 / 体积 | Qt hooks | 构建时间 | 结论 |
+| --- | --- | --- | --- | --- | --- |
+| **PyInstaller 6.22 `--onedir`** | 目录 + exe | 1–2s 量级；AxonDocs 的 Windows 包 211.6 MB（含 QtWebEngine） | `pyinstaller-hooks-contrib` 官方维护 PySide6 hook | 3–8 分钟 | **选它** |
+| PyInstaller `--onefile` | 单个 exe | 每次启动解压 200MB+，首启 10s 量级（Axon 5.3.4 前实测） | 同上 | 同上 | 不选 |
+| Nuitka 4.4 standalone | 编译成 C 的目录/exe | 启动通常更快、难反编译；体积与构建产物相当或略大 | `--enable-plugin=pyside6`，可用但要自己喂 `--include-data-dir` | 20–40 分钟 + MSVC/Clang | 备选（见下） |
+| cx_Freeze 8.7.4 | 目录 | 与 PyInstaller 接近 | QtWebEngine 需手写包含规则 | 8–10 分钟 | 备选，但少人踩过坑 |
+| Briefcase 0.4.7 | MSI / pkg / deb **安装器** | 取决于后端 | 底层仍用 PyInstaller | 分钟级 | **不是替代**：以后做安装器的外壳 |
+| py2exe 0.14 | 目录 | Windows only | 无 | 分钟级 | 不选（Python 3.15 未列、维护慢） |
+| 嵌入式 Python + 自写 launcher | 目录 + `python.exe` | 可控；无 bootloader，杀软误报更少 | 自己管 DLL / site-packages | 自己要写一套 | 备选（若 Defender 误杀严重） |
+| conda-pack / constructor | 目录 + 安装包 | 体积 1GB 级、启动慢 | 有 | 分钟级 | 不选 |
+| zipapp / shiv / pex | 单 zip | 依赖用户已装 Python | 无 | 秒级 | 不选（面向开发者，不是终端用户） |
+| MSIX / 商店分发 | 安装包 | 必须签名（含 sideload） | — | — | 当前不签名，不选 |
+
+选 PyInstaller 的真实原因只有三条：
+
+1. **PySide6 的 hook 是官方维护的**（`pyinstaller-hooks-contrib`），QtWebEngine 的
+   `QtWebEngineProcess.exe`、`locales/`、资源包都会被自动收进来；换 cx_Freeze 就要自己维护这份清单，
+   每次 Qt 升级都可能漏文件，而漏文件的症状是「窗口开了、页面白」——我们已经在 Axon 上排查过一次白屏。
+2. **我们有真实踩坑记录**：windowed 模式下 `sys.stderr is None` 会让 `http.server` 的
+   `log_message` 每请求抛异常（表现为 `ERR_EMPTY_RESPONSE` 白屏）、`--onefile` 首启解压慢、
+   `--onedir` 后恢复正常。这些结论都写进了 Axon 的教训，换个打包器要重新踩一遍。
+3. **产物可读、可热修**：onedir 里 `_internal/` 是普通目录，线上出问题可以只替换前端产物或某个插件
+   验证修复，而不必重新打包；`--onefile` 做不到。
+
+### 打包用的 Python 版本 ≠ 用户支持的版本
+
+bundle 里自带解释器，用户机器上是什么 Python 与运行无关。所以**构建固定用 3.12**
+（PyInstaller 6.22 的 hook 最全、Qt 组合最稳），即使运行时声明支持 3.12–3.15。
+这也是为什么 PyInstaller 对 3.15 的支持节奏不影响我们的发布。
+
+### 什么时候改判
+
+- **Defender/杀软误杀严重**（PyInstaller 的 bootloader 常被启发式命中，尤其是未签名 exe）→ 换
+  Nuitka standalone（编译产物少一层「自解压」特征），代价是构建 20–40 分钟、CI 要装 MSVC；
+- **需要源码保护**（插件作者分发闭源插件）→ 同上，Nuitka 编译后更难反编译；
+- **要正式安装器**（MSI、开始菜单、卸载登记）→ 用 Briefcase 或 Inno Setup 包一层，
+  **内核仍是 PyInstaller onedir**，不要为了安装器换打包器。
+
 ## 明确不引入
 
 - 不做 Electron/Tauri（后端必须 Python）。

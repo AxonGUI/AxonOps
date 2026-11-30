@@ -85,7 +85,9 @@ jobs:
       - name: 跑探针
         shell: bash
         env:
-          QT_QPA_PLATFORM: ${{ runner.os == 'Linux' && 'xcb' || 'windows' }}
+          # Linux 用 offscreen：探针验的是数据通路，不需要真窗口；
+          # xcb 插件在 runner 上缺库（libxcb-cursor0 装了仍加载失败），不值得为它调环境
+          QT_QPA_PLATFORM: ${{ runner.os == 'Linux' && 'offscreen' || 'windows' }}
           PYTHONIOENCODING: utf-8
         run: |
           if [ "$RUNNER_OS" = "Linux" ]; then

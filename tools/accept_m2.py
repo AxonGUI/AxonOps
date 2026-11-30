@@ -83,6 +83,37 @@ def check_edit_and_save(app: Any, view: Any) -> Check:
             pass
 
 
+def check_staging(app: Any, view: Any) -> Check:
+    """传送插件：暂存 → 传送到记录 → 内容出现在文档 HTML 里。"""
+    try:
+        created = _call(app, view, "doc", "create", ["M2 传送"])
+        doc_id = str((created or {}).get("id") or "")
+        switch_to_record(app, view)
+        _wait(app, view, "typeof window.__recordOpen === 'function'", 10.0)
+        _js_raw(app, view, f"window.__recordOpen({doc_id!r})", 2.0)
+        _wait(app, view, f"(window.__recordState && window.__recordState().id) === {doc_id!r}", 10.0)
+        _js_raw(app, view, "window.__stage('output', 'Gi0/1 is up')", 2.0)
+        time.sleep(0.1)
+        staged = _js(app, view, "window.__stagedCount ? window.__stagedCount() : -1")
+        _js_raw(app, view, "window.__recordInsertStaged && window.__recordInsertStaged()", 2.0)
+        time.sleep(0.2)
+        left = _js(app, view, "window.__stagedCount ? window.__stagedCount() : -1")
+        _js_raw(app, view, "window.__recordFlush && window.__recordFlush()", 2.0)
+        deadline = time.time() + 20
+        html = ""
+        while time.time() < deadline:
+            opened = _call(app, view, "doc", "open", [doc_id])
+            html = str((opened or {}).get("html") or "")
+            if "Gi0/1" in html:
+                break
+            time.sleep(0.2)
+        _call(app, view, "doc", "delete", [doc_id])
+        ok = staged == 1 and left == 0 and "Gi0/1 is up" in html
+        return Check("暂存片段能传送到记录", ok, f"staged={staged} left={left} html={html[:60]!r}")
+    except Exception as exc:  # noqa: BLE001
+        return Check("暂存片段能传送到记录", False, f"{exc!r}")
+
+
 def check_delete(app: Any, view: Any) -> Check:
     try:
         created = _call(app, view, "doc", "create", ["M2 待删"])
@@ -117,6 +148,7 @@ def main() -> int:
         check_ui(app, view),
         check_create(app, view),
         check_edit_and_save(app, view),
+        check_staging(app, view),
         check_delete(app, view),
     ]
     view.close()

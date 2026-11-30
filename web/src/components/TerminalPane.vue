@@ -3,6 +3,7 @@ import { FitAddon } from "@xterm/addon-fit";
 import { Terminal } from "@xterm/xterm";
 import { onBeforeUnmount, onMounted, ref } from "vue";
 import { call, decodeChunk, hasBackend, on } from "../axon";
+import { stage } from "../staging";
 
 const props = defineProps<{ session: string; kind?: "local" | "ssh"; connId?: number }>();
 const host = ref<HTMLDivElement | null>(null);
@@ -62,6 +63,25 @@ onMounted(async () => {
   await syncSize();
 });
 
+/** 记录当前选区；没有选区就取最近 30 行（终端里常这么用：看见错误 → 记下来）。 */
+function capture() {
+  if (!term) return;
+  const selected = term.getSelection();
+  if (selected.trim()) {
+    stage("output", selected);
+    return;
+  }
+  const buffer = term.buffer.active;
+  const end = buffer.baseY + buffer.cursorY;
+  const start = Math.max(0, end - 30);
+  const lines: string[] = [];
+  for (let i = start; i <= end; i += 1) {
+    const line = buffer.getLine(i);
+    if (line) lines.push(line.translateToString(true));
+  }
+  stage("output", lines.join("\n"));
+}
+
 onBeforeUnmount(() => {
   unsubscribe?.();
   observer?.disconnect();
@@ -72,9 +92,35 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div ref="host" class="term" data-testid="terminal" />
+  <div class="term-wrap">
+    <div ref="host" class="term" data-testid="terminal" />
+    <button class="capture" title="把选中的文本（没有选区就取最近 30 行）放进暂存区" @click="capture">
+      ＋ 记录这段
+    </button>
+  </div>
 </template>
 
 <style scoped>
-.term { flex: 1; min-height: 0; padding: 6px 4px 0 8px; background: #14161a; }
+.term-wrap {
+  position: relative;
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+.term {
+  flex: 1;
+  min-height: 0;
+  padding: 6px 4px 0 8px;
+  background: #14161a;
+}
+.capture {
+  position: absolute;
+  right: 12px;
+  bottom: 10px;
+  font-size: 12px;
+  opacity: 0.75;
+}
+.capture:hover {
+  opacity: 1;
+}
 </style>

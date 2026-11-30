@@ -113,3 +113,38 @@ SFTP 走的是 `axon://` 资产 + Python 侧自己切块）。
   1. `close()` 不能等收尾协程的结果——协程里要 `loop.stop()`，外面 `.result()` 会互相等死。改成投递后不等，靠线程 join。
   2. 关连接要传原始的 `conn`：先把 `self._conn = None` 再进协程，协程里读到的就是 None，结果连接没关、测服务端 `wait_closed()` 挂 5 秒。
   3. Python 3.15 的惰性导入：`concurrent.futures.ThreadPoolExecutor` 若第一次在后台线程里取，拿到的是 `lazy_import` 对象而不是类（asyncssh 建服务端会用它），报 `'lazy_import' object is not callable`。主线程先建一个再销毁即可。
+
+## M1 第一片：SSH / SFTP（2026-11-30 实测）
+
+| 项 | 读数 | 说明 |
+| --- | --- | --- |
+| SSH 回显（Linux offscreen） | PASS · 30 字符 | asyncssh 同进程服务端，真通道往返 |
+| SSH 回显（Windows runner） | PASS | 同一套验收在 windows-latest 上跑 |
+| known_hosts `strict` 拒未知主机 | PASS | `HostKeyNotVerifiable` 原样抛给用户 |
+| known_hosts `accept-new` 落盘 | PASS | `[host]:port` 形式，非 22 端口也对得上 |
+| SFTP 1 MiB 往返 | PASS | 256KB 分块，sha256 一致 |
+| SFTP 断点续传 | PASS | 远端已有 1000 字节 → `resumed_from=1000` |
+| 进度回调 | PASS | 末值 `(600000, 600000)` |
+| `mypy --strict` / `ruff` / `vue-tsc` | 0 / 0 / 0 | 22 文件 |
+
+### 踩坑：Windows 上 proactor 的 `close()` 会卡死
+
+现象：CI 的 Windows job 上，SFTP 上传 600KB 卡满 600 秒后 `TimeoutError`。用
+`faulthandler.dump_traceback_later(90)` 打栈，看到 SSH 线程停在：
+
+```
+run_loop → run_forever → _run_once → _upload (sftp.py:64 async with sftp.open)
+  → asyncssh/sftp.py:5091 open → 3012 open → logging.debug1 → logging.log
+  → base_events.__del__ → proactor_events.close → windows_events.close → _poll
+```
+
+即：一个被遗弃的事件循环在 SSH 线程里被 GC，`ProactorEventLoop.close()` 卡在 `_poll`。
+本机从没出现（Linux 是 selector 实现）。
+
+两条修法一起上：
+
+1. 显式关循环：`SshBackend.close()` 在 join 后 `loop.close()`，测试夹具同样——别等 GC；
+2. Windows 上改用 `WindowsSelectorEventLoopPolicy`：SSH 只需要 socket，不需要 proactor；
+   `new_event_loop()` 之前设 policy，测试与产品一致。
+
+外加 `pytest-timeout`（90 秒、thread 方法）兜底：以后挂死 90 秒就判死并打栈，不再拖到 6 小时上限。

@@ -9,6 +9,7 @@ from typing import Any
 
 from axon import AxonController
 
+from .. import secrets
 from ..ssh.session import SshBackend
 from ..ssh.sftp import SshSftp
 from ..terminal.runtime import service
@@ -34,7 +35,11 @@ class ConnectionController:
             conn_id = store().save(profile)
         except ValueError as exc:
             return {"ok": False, "error": str(exc)}
-        return {"ok": True, "id": conn_id}
+        password = profile.get("password")
+        stored = False
+        if isinstance(password, str) and password:
+            stored = secrets.save_password(int(conn_id), password)
+        return {"ok": True, "id": conn_id, "stored": stored}
 
     def delete(self, conn_id: int) -> dict[str, Any]:
         return {"ok": store().delete(int(conn_id))}
@@ -50,6 +55,13 @@ class ConnectionController:
         profile = store().get(int(conn_id))
         if profile is None:
             return {"ok": False, "error": f"连接 {conn_id} 不存在"}
+        if password is None:
+            password = secrets.load_password(int(conn_id))
+        if password is None and str(profile["auth"]) == "password":
+            return {
+                "ok": False,
+                "error": "这条连接用密码认证，但密码不在钥匙串里：请重新输入一次",
+            }
         try:
             backend = SshBackend(
                 host=str(profile["host"]),

@@ -1,0 +1,93 @@
+<script setup lang="ts">
+import { onMounted, ref } from "vue";
+import AiPane from "./components/AiPane.vue";
+import DevicesPane from "./components/DevicesPane.vue";
+import RecordPane from "./components/RecordPane.vue";
+import TerminalPane from "./components/TerminalPane.vue";
+import { call, decodeChunk, on } from "./axon";
+
+type CenterTab = "terminal" | "record";
+const tab = ref<CenterTab>("terminal");
+const activeSession = ref("local");
+
+// 验收脚本按 window.__termText 判断「终端有没有回显」——把它放在 App 层，
+// 这样即使终端面板还没挂载，事件也不会丢。
+const termText = ref("");
+
+onMounted(() => {
+  const w = window as unknown as Record<string, unknown>;
+  w.__termText = "";
+  w.__centerTab = (value: CenterTab) => {
+    tab.value = value;
+    return tab.value;
+  };
+  // 验收脚本从这里发起通道调用（runJavaScript 不 await async 函数，所以结果落到 __axResult）
+  w.__ax = async (controller: string, func: string, args: unknown[]) => {
+    w.__axResult = null;
+    try {
+      w.__axResult = { done: true, ok: true, value: await call(controller, func, args) };
+    } catch (error) {
+      w.__axResult = { done: true, ok: false, error: String(error) };
+    }
+  };
+  on("term:data", (_session, chunk) => {
+    if (typeof chunk !== "string") return;
+    const text = decodeChunk(chunk); // 事件里是 base64，界面与验收都看解码后的文本
+    termText.value += text;
+    w.__termText = (w.__termText as string) + text;
+  });
+});
+</script>
+
+<template>
+  <div class="shell">
+    <header class="topbar">
+      <strong>AxonOps</strong>
+      <span class="muted">带留痕的远程操作台</span>
+      <span class="spacer" />
+      <span class="muted">M0 骨架</span>
+    </header>
+
+    <main class="body">
+      <aside class="col left" data-region="devices">
+        <DevicesPane :active="activeSession" />
+      </aside>
+
+      <section class="col center" data-region="center">
+        <nav class="tabs">
+          <button :class="{ on: tab === 'terminal' }" @click="tab = 'terminal'">终端</button>
+          <button :class="{ on: tab === 'record' }" @click="tab = 'record'">记录</button>
+        </nav>
+        <TerminalPane v-show="tab === 'terminal'" :session="activeSession" />
+        <RecordPane v-show="tab === 'record'" />
+      </section>
+
+      <aside class="col right" data-region="ai">
+        <AiPane />
+      </aside>
+    </main>
+
+    <footer class="statusbar">
+      <span class="dot" /> {{ activeSession }} · UTF-8
+      <span class="spacer" />
+      <span class="muted">{{ termText.length }} 字符</span>
+    </footer>
+  </div>
+</template>
+
+<style scoped>
+.shell { display: flex; flex-direction: column; height: 100%; }
+.topbar { display: flex; gap: 10px; align-items: center; padding: 0 14px; height: 38px; background: var(--panel); border-bottom: 1px solid var(--line); }
+.spacer { flex: 1; }
+.muted { color: var(--muted); }
+.body { flex: 1; display: flex; min-height: 0; }
+.col { min-width: 0; display: flex; flex-direction: column; }
+.left { width: 240px; border-right: 1px solid var(--line); background: var(--panel); }
+.center { flex: 1; }
+.right { width: 320px; border-left: 1px solid var(--line); background: var(--panel); }
+.tabs { display: flex; gap: 2px; padding: 6px 8px 0; background: var(--panel); border-bottom: 1px solid var(--line); }
+.tabs button { background: transparent; border: 0; color: var(--muted); padding: 6px 14px; cursor: pointer; border-bottom: 2px solid transparent; }
+.tabs button.on { color: var(--text); border-bottom-color: var(--accent); }
+.statusbar { display: flex; gap: 8px; align-items: center; height: 26px; padding: 0 12px; font-size: 12px; color: var(--muted); background: var(--panel); border-top: 1px solid var(--line); }
+.dot { width: 8px; height: 8px; border-radius: 50%; background: #3ecf8e; }
+</style>

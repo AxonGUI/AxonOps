@@ -1,15 +1,21 @@
 """M0 验收脚本（先写红，再实现到绿）。
 
 用法：`.venv/bin/python tools/accept_m0.py`，退出码 0 表示 M0 完成。
-现在跑必然失败——这是刻意的：它是 M0 的唯一验收标准，不是测试套件的一部分。
+它不是测试套件的一部分：这里只回答「M0 的功能有没有真的能跑起来」，
+细节回归在 pytest 里（tests/）。
 """
 
 from __future__ import annotations
 
+import contextlib
 import importlib
 import os
 import sys
+import tempfile
+import time
 from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
 
 
 @dataclass
@@ -19,8 +25,73 @@ class Check:
     detail: str
 
 
+def _js(app: Any, view: Any, script: str, timeout: float = 8.0) -> Any:
+    """同步取一次 JS 表达式的值。
+
+    runJavaScript 把数组/对象交给 Python 时会变成空字符串（PySide6 6.11 的
+    序列化限制），所以统一走 JSON.stringify —— 返回值一定是一个能解析的字符串。
+    """
+    import json
+
+    wrapped = f"JSON.stringify(({script}))"
+    box: dict[str, Any] = {}
+    view.page().runJavaScript(wrapped, 0, lambda value: box.setdefault("value", value))
+    deadline = time.time() + timeout
+    while "value" not in box and time.time() < deadline:
+        app.processEvents()
+        time.sleep(0.01)
+    raw = box.get("value")
+    if not isinstance(raw, str):
+        return None
+    try:
+        return json.loads(raw)
+    except json.JSONDecodeError:
+        return None
+
+
+def _js_raw(app: Any, view: Any, script: str, timeout: float = 5.0) -> Any:
+    """执行一段语句（不套 JSON.stringify），返回原始字符串。"""
+    box: dict[str, Any] = {}
+    view.page().runJavaScript(script, 0, lambda value: box.setdefault("value", value))
+    deadline = time.time() + timeout
+    while "value" not in box and time.time() < deadline:
+        app.processEvents()
+        time.sleep(0.01)
+    return box.get("value")
+
+
+def _wait(app: Any, view: Any, expr: str, timeout: float) -> bool:
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        if _js(app, view, expr, 2.0):
+            return True
+        app.processEvents()
+        time.sleep(0.05)
+    return False
+
+
+def _call(app: Any, view: Any, controller: str, func: str, args: list[Any], timeout: float = 20.0) -> Any:
+    """从页面里发起一次 Axon 调用（Python→JS 方向，走真 WebChannel）。"""
+    import json
+
+    script = (
+        "window.__axResult=null;window.__ax("
+        + json.dumps(controller) + "," + json.dumps(func) + "," + json.dumps(args) + ")"
+    )
+    _js_raw(app, view, script, 2.0)
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        result = _js(app, view, "window.__axResult", 2.0)
+        if isinstance(result, dict) and result.get("done"):
+            if not result.get("ok"):
+                raise RuntimeError(str(result.get("error")))
+            return result.get("value")
+        app.processEvents()
+        time.sleep(0.05)
+    raise TimeoutError(f"{controller}.{func} 没有回包")
+
+
 def check_package() -> Check:
-    # 用 importlib 而不是静态 import：M0 之前 axonops.app 不存在，静态 import 会让 mypy 报错
     try:
         importlib.import_module("axonops")
     except ModuleNotFoundError:
@@ -28,41 +99,88 @@ def check_package() -> Check:
     return Check("axonops 包可导入", True, "-")
 
 
-def check_window() -> Check:
+def check_window(app: Any, view: Any) -> Check:
+    handle = view.windowHandle()
+    visible = bool(view.isVisible()) and bool(handle is not None and handle.isExposed())
+    return Check("主窗口可见", visible, f"isVisible={view.isVisible()} handle={handle is not None}")
+
+
+def check_regions(app: Any, view: Any) -> Check:
+    regions = _js(app, view, "Array.from(document.querySelectorAll('[data-region]')).map(e=>e.dataset.region)")
+    if not isinstance(regions, list):
+        return Check("三区骨架（设备/记录/AI）", False, "页面没有渲染出来")
+    missing = {"devices", "center", "ai"} - {str(r) for r in regions}
+    return Check("三区骨架（设备/记录/AI）", not missing, f"regions={regions} missing={sorted(missing)}")
+
+
+def check_local_terminal(app: Any, view: Any) -> Check:
     try:
-        module = importlib.import_module("axonops.app")
-    except ModuleNotFoundError:
-        return Check("主窗口可见", False, "未实现：axonops/app.py")
+        opened = _call(app, view, "terminal", "open", ["m0", 80, 24])
+        if not isinstance(opened, dict) or not opened.get("ok"):
+            return Check("本地终端能跑 echo 并回显", False, f"open 失败：{opened}")
+        _call(app, view, "terminal", "write", ["m0", "echo axon-m0\r"])
+        saw = _wait(app, view, "(window.__termText||'').includes('axon-m0')", 20.0)
+        stats = _call(app, view, "terminal", "stats", ["m0"])
+        detail = f"stats={stats}"
+        _call(app, view, "terminal", "close", ["m0"])
+        return Check("本地终端能跑 echo 并回显", bool(saw), detail if saw else "20 秒内没看到回显")
+    except Exception as exc:  # noqa: BLE001 - 验收脚本要打印原因
+        return Check("本地终端能跑 echo 并回显", False, f"{exc!r}")
+
+
+def check_doc_roundtrip(app: Any, view: Any) -> Check:
+    text = "# M0\n\n新建 → 保存 → 重开\n"
     try:
-        view = module.main(block=False)
-        handle = view.windowHandle()
-        visible = bool(view.isVisible()) and bool(handle is not None and handle.isExposed())
-        return Check("主窗口可见", visible, f"isVisible={view.isVisible()} isExposed={visible}")
-    except Exception as exc:  # noqa: BLE001  # pragma: no cover - 未实现阶段的兜底
-        return Check("主窗口可见", False, f"启动失败：{exc!r}")
-
-
-def check_regions() -> Check:
-    return Check("三区骨架（设备/记录/AI）", False, "未实现：前端三区 + DOM 断言")
-
-
-def check_local_terminal() -> Check:
-    return Check("本地终端能跑 dir/echo 并回显", False, "未实现：ConPTY/pty + xterm 通路")
-
-
-def check_doc_roundtrip() -> Check:
-    return Check(".mdoc 新建 → 保存 → 重开内容一致", False, "未实现：文档存储")
+        with tempfile.TemporaryDirectory() as tmp:
+            path = str(Path(tmp) / "m0.mdoc")
+            saved = _call(app, view, "doc", "save", [path, text])
+            if not isinstance(saved, dict) or not saved.get("ok"):
+                return Check(".mdoc 新建 → 保存 → 重开一致", False, f"save 失败：{saved}")
+            loaded = _call(app, view, "doc", "load", [saved["path"]])
+            if not isinstance(loaded, dict) or not loaded.get("ok"):
+                return Check(".mdoc 新建 → 保存 → 重开一致", False, f"load 失败：{loaded}")
+            same = loaded.get("text") == text
+            return Check(".mdoc 新建 → 保存 → 重开一致", bool(same), "内容一致" if same else f"不一致：{loaded.get('text')!r}")
+    except Exception as exc:  # noqa: BLE001
+        return Check(".mdoc 新建 → 保存 → 重开一致", False, f"{exc!r}")
 
 
 def main() -> int:
+    # Windows 控制台默认 cp1252，打印中文检查名会 UnicodeEncodeError
+    for stream in (sys.stdout, sys.stderr):
+        with contextlib.suppress(AttributeError, OSError):
+            stream.reconfigure(encoding="utf-8", errors="replace")  # type: ignore[union-attr]
     os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-    checks = [
-        check_package(),
-        check_window(),
-        check_regions(),
-        check_local_terminal(),
-        check_doc_roundtrip(),
-    ]
+    # CI/容器里以 root 跑，Chromium 的 sandbox 起不来；验收只在本地跑，关掉即可
+    os.environ.setdefault("QTWEBENGINE_DISABLE_SANDBOX", "1")
+    from PySide6.QtWidgets import QApplication
+
+    app = QApplication.instance() or QApplication(sys.argv)
+    checks: list[Check] = [check_package()]
+    try:
+        view_module = importlib.import_module("axonops.app")
+    except ModuleNotFoundError:
+        checks += [
+            Check("主窗口可见", False, "未实现：axonops/app.py"),
+            Check("三区骨架（设备/记录/AI）", False, "未实现"),
+            Check("本地终端能跑 echo 并回显", False, "未实现"),
+            Check(".mdoc 新建 → 保存 → 重开一致", False, "未实现"),
+        ]
+    else:
+        view = view_module.main(block=False)
+        # 等首屏 JS 跑起来（输出来得及由 _wait 兜底）
+        deadline = time.time() + 20
+        while time.time() < deadline and not _js(app, view, "!!document.querySelector('[data-region]')", 1.0):
+            app.processEvents()
+            time.sleep(0.05)
+        checks += [
+            check_window(app, view),
+            check_regions(app, view),
+            check_local_terminal(app, view),
+            check_doc_roundtrip(app, view),
+        ]
+        view.close()
+
     for c in checks:
         mark = "PASS" if c.ok else "TODO"
         print(f"[{mark}] {c.name}" + ("" if c.ok else f"  —— {c.detail}"))

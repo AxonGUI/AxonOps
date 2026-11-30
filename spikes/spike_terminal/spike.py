@@ -31,6 +31,11 @@ import time
 from pathlib import Path
 from typing import Any
 
+# Windows 控制台默认 cp1252，打印中文会 UnicodeEncodeError
+for _stream in (sys.stdout, sys.stderr):
+    with contextlib.suppress(AttributeError, OSError):
+        _stream.reconfigure(encoding="utf-8", errors="replace")  # type: ignore[union-attr]
+
 HERE = Path(__file__).resolve().parent
 AUTOPS = HERE.parents[1]
 sys.path.insert(0, str(AUTOPS))

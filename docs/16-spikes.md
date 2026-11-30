@@ -88,3 +88,15 @@ SFTP 走的是 `axon://` 资产 + Python 侧自己切块）。
 - 探针结果**可以推翻设计**：例如 ConPTY 在 QtWebEngine 里若吞吐不达标，就要改成
   「xterm 走 WebSocket 直连本地 relay」而不是 Axon 通道；
 - 结论写进本篇 + `docs/notes/verified`（等文档站有位置时），代码留在 `spikes/` 供回归。
+
+## M0 实做读数（2026-11-30）
+
+把探针搬成正式模块时踩到的四个坑，都是「探针能跑、产品跑不起来」的类型：
+
+| 现象 | 根因 | 修法 |
+| --- | --- | --- |
+| 终端 `frames=0`、`bytes=0`，按键有反应但没回显 | `QTimer` 在控制器线程创建，而控制器同步方法跑在 `ThreadPoolExecutor` 里——那个线程没有事件循环，计时器永不触发 | 合帧改用独立线程（16ms `Event.wait`），与线程模型解耦 |
+| `window.__termText` 里搜不到明文 | 事件传的是 base64，界面直接用原文累加 | 前端先解码再累加，验收看解码后的文本 |
+| `runJavaScript` 返回数组/对象时得到空字符串 | PySide6 6.11 的返回值序列化限制 | 统一 `JSON.stringify(...)` 再 `json.loads`；语句型脚本另走一个不包裹的通道 |
+| 窗口 `url()` 为空、页面空白 | 验收脚本为了抓 console 调了 `setPage(new Page(view))`，把已经开始的加载换掉了 | 不要事后换 page；要抓 console 就在建窗口前换 |
+| Chromium 起不来（root） | 容器里以 root 跑，sandbox 不可用 | 验收/CI 设 `QTWEBENGINE_DISABLE_SANDBOX=1`（生产不设） |

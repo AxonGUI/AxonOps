@@ -1,0 +1,101 @@
+"""`.mdoc` 文档：源码格式 + 保存/读取。
+
+格式（v1）：
+
+    {"v": 1, "id": "...", "title": "...", "created": "...", "updated": "...",
+     "blocks": [{"kind": "paragraph", "text": "..."}, ...]}
+
+M0 只做「存得住、读回来一样」，块类型与富文本在 M2 补。
+"""
+
+from __future__ import annotations
+
+import contextlib
+import json
+import os
+import tempfile
+import uuid
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+
+FORMAT_VERSION = 1
+
+
+@dataclass
+class Block:
+    kind: str
+    text: str = ""
+
+    def to_json(self) -> dict[str, Any]:
+        return {"kind": self.kind, "text": self.text}
+
+    @classmethod
+    def from_json(cls, data: dict[str, Any]) -> Block:
+        return cls(kind=str(data.get("kind", "paragraph")), text=str(data.get("text", "")))
+
+
+@dataclass
+class Document:
+    id: str = field(default_factory=lambda: uuid.uuid4().hex[:12])
+    title: str = "未命名记录"
+    blocks: list[Block] = field(default_factory=list)
+    created: str = field(default_factory=lambda: datetime.now(UTC).isoformat(timespec="seconds"))
+    updated: str = field(default_factory=lambda: datetime.now(UTC).isoformat(timespec="seconds"))
+
+    def to_json(self) -> dict[str, Any]:
+        return {
+            "v": FORMAT_VERSION,
+            "id": self.id,
+            "title": self.title,
+            "created": self.created,
+            "updated": self.updated,
+            "blocks": [block.to_json() for block in self.blocks],
+        }
+
+    @classmethod
+    def from_json(cls, data: dict[str, Any]) -> Document:
+        version = data.get("v")
+        if version != FORMAT_VERSION:
+            raise ValueError(f"不支持的 .mdoc 版本：{version}（本程序只认 {FORMAT_VERSION}）")
+        return cls(
+            id=str(data.get("id") or uuid.uuid4().hex[:12]),
+            title=str(data.get("title") or "未命名记录"),
+            blocks=[Block.from_json(item) for item in data.get("blocks") or []],
+            created=str(data.get("created") or ""),
+            updated=str(data.get("updated") or ""),
+        )
+
+    def append(self, kind: str, text: str) -> Block:
+        block = Block(kind=kind, text=text)
+        self.blocks.append(block)
+        return block
+
+
+def save(document: Document, path: Path) -> Path:
+    """原子写：同目录临时文件 + os.replace（Windows 上目标被占用会抛，交给上层提示）。"""
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    document.updated = datetime.now(UTC).isoformat(timespec="seconds")
+    payload = json.dumps(document.to_json(), ensure_ascii=False, indent=2)
+    fd, tmp_name = tempfile.mkstemp(prefix=".mdoc-", suffix=".tmp", dir=str(path.parent))
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as handle:
+            handle.write(payload)
+            handle.write("\n")
+        os.replace(tmp_name, path)
+    except BaseException:
+        with contextlib.suppress(OSError):
+            os.unlink(tmp_name)
+        raise
+    return path
+
+
+def load(path: Path) -> Document:
+    data = json.loads(Path(path).read_text(encoding="utf-8"))
+    return Document.from_json(data)
+
+
+def new(title: str = "未命名记录") -> Document:
+    return Document(title=title)

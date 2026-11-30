@@ -40,16 +40,41 @@ jobs:
         run: .venv/Scripts/python spikes/spike_ssh/spike.py || .venv/bin/python spikes/spike_ssh/spike.py
 
   m0-acceptance:
-    name: M0 验收（当前应为红）
-    runs-on: windows-latest
-    continue-on-error: true
+    name: M0 验收（真窗口 + 真通道，${{ matrix.os }}）
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-22.04]
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
       - uses: astral-sh/setup-uv@v10.4.0
         with:
           python-version: "3.12"
+      - name: 装 Qt 依赖（Linux）
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libegl1 libxkbfile1 libxkbcommon0 \
+            libxkbcommon-x11-0 libxcb-cursor0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 \
+            libxcb-randr0 libxcb-render-util0 libxcb-shape0 libxcb-xinerama0 libxcb-xkb1 \
+            libxcb-xfixes0 libxcb-sync1 libxshmfence1 libgl1-mesa-dri fonts-noto-cjk
       - run: uv sync --extra dev
-      - run: .venv/Scripts/python tools/accept_m0.py
+      - name: 建前端产物（验收要读 web/dist）
+        run: |
+          npm --prefix web ci
+          npm --prefix web run build
+      - name: pytest
+        run: uv run pytest tests -q
+      - name: M0 验收
+        env:
+          QTWEBENGINE_DISABLE_SANDBOX: "1"
+        run: uv run python tools/accept_m0.py
 
   # 终端探针：PTY/ConPTY → Axon 通道 → 页面（Linux 用 pty，Windows 用 ConPTY/winpty）
   spike-terminal:

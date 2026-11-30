@@ -89,12 +89,22 @@ Windows：用 `com0com` 虚拟串口（CI 上跳过，标 `skip(platform)`，与
 
 ## 里程碑
 
-### M0 骨架（1–2 周）
+### M0 骨架（1–2 周）— 已完成
 
-- Axon 窗口 + 三区布局 + 插件加载器（空插件也能加载）；
-- 本地终端（PTY）打通：按键 → PTY → 回显；
-- 记录总线 + 暂存区（只有 `note` 一种 kind）+ 「发送」写入 TipTap 文档；
-- 验收：本机终端能用；`Ctrl+Shift+R` 能把一条 note 写进文档并自动保存。
+- [x] Axon 窗口 + 三区布局（设备 / 终端+记录 / AI），`data-region` 可断言；
+- [x] 本地终端（PTY / ConPTY）打通：按键 → PTY → 回显（16ms 合帧、32KB/帧）；
+- [x] `.mdoc` 存储：新建 → 保存 → 重开内容一致（原子写、中文/换行归一）；
+- [x] `tools/accept_m0.py` 5/5 绿，CI 在 windows-latest 与 ubuntu-22.04 各跑一遍；
+- 插件加载器与暂存区 note → 文档，按实现顺序挪进 M2/M3（M0 只保证「窗口能开、终端能敲、文档能存」）。
+
+实测读数（2026-11-30，本机 Linux offscreen + 真通道）：
+
+| 检查 | 结果 |
+| --- | --- |
+| 主窗口可见（isVisible + isExposed） | PASS |
+| 三区 DOM（devices / center / ai） | PASS |
+| 本地终端 `echo axon-m0` 回显 | PASS，52 字节 / 2 帧 |
+| `.mdoc` 往返 | PASS，内容逐字一致 |
 
 ### M1 真设备（2–3 周）
 

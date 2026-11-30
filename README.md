@@ -7,7 +7,7 @@
 
 用 [Axon](https://github.com/AxonGUI/Axon) 搭：Python 后端（真正跑 SSH/SFTP/pytest）+ Web 前端（xterm.js / TipTap）。
 
-> 状态：**可运行，v0.1.14**（Windows / macOS / Linux 三平台产物已发布，每步都有验收脚本与 CI 守门）。
+> 状态：**可运行，v0.1.15**（Windows / macOS / Linux 三平台产物已发布，每步都有验收脚本与 CI 守门）。
 > M0–M6 已实现：
 > 三区工作台 + 浮窗；本地终端（ConPTY / PTY，32KB 合帧分片、搜索、GBK/GB18030 解码）；
 > SSH/SFTP（密码/密钥/agent、跳板链、断点续传、钥匙串）、Telnet（IAC 协商 + NAWS）、串口；

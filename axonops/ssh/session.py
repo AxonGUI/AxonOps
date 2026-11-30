@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import queue
+import sys
 import threading
 from pathlib import Path
 from typing import Any
@@ -73,6 +74,10 @@ class SshBackend(Backend):
         self.connect_timeout = connect_timeout
 
         self._queue: queue.Queue[object] = queue.Queue()
+        if sys.platform == "win32":
+            # Proactor 的 close() 在非创建线程里会卡死在 _poll（CI 实测 600s）；
+            # SSH 只用 socket，不需要 proactor，换 Selector 更稳、也更好关。
+            asyncio.set_event_loop_policy(asyncio.WindowsSelectorEventLoopPolicy())
         self._loop = asyncio.new_event_loop()
         self._loop_ready = threading.Event()
         self._thread = threading.Thread(target=self._run_loop, name="ssh-loop", daemon=True)

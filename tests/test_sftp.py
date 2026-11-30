@@ -49,6 +49,8 @@ class _ShellSession(asyncssh.SSHServerSession):
 class _Device:
     def __init__(self, root: Path) -> None:
         self.root = root
+        if os.name == "nt":
+            asyncio.set_event_loop_policy(asyncio.WindowsSelectorEventLoopPolicy())
         self.loop = asyncio.new_event_loop()
         self.port = 0
         self._server: Any = None

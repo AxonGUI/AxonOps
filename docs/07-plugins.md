@@ -59,6 +59,30 @@ def activate(host: PluginHost) -> None:
 **禁止**：插件直接 `import` 主程序内部模块（只能 import `axonops.plugin_api`），
 直接开 socket 监听，或自行写文档文件。违反时插件加载器会拒绝激活并在界面报错。
 
+## 面板（`registerPanel`）
+
+插件可以在界面右侧开**自己的面板**——容器归宿主，内容归插件：
+
+```js
+AxonOps.registerPanel({
+  id: "hello",
+  title: "示例面板",           // 页签标题
+  mount(el) {                  // el 是给你的容器，DOM 随便建
+    const box = document.createElement("div");
+    box.textContent = "这块界面由插件绘制";
+    el.append(box);
+    return () => box.remove(); // 可选：页签切走/收起时清理
+  },
+});
+```
+
+规则：
+
+- 宿主**不解析**面板内容，插件想渲染什么就渲染什么；插件抛错只影响它自己那个容器（宿主显示「插件面板出错：…」）。
+- 没有插件注册面板时，状态栏不出现「插件面板」入口——不为空功能占位置。
+- `unregisterPanel(id)` 可撤销；面板随插件启停，禁用插件后重启界面即不再出现。
+- 面板是界面扩展，不参与记录/落盘：要留下内容请走「动作 + 记录」那条路。
+
 ## Web 渲染器（块的「长相」）
 
 插件可以接管某类块的外观。清单里声明 `"entry": {"web": "renderer.js"}`，主程序在页面就绪后

@@ -18,7 +18,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from accept_m0 import _call, _js
+from accept_m0 import _call, _js, isolated_home
 
 PANE = "document.querySelector('[data-testid=ai]')"
 
@@ -53,6 +53,7 @@ def _wait(app, view, script: str, timeout: float = 15.0):
 
 
 def main() -> int:
+    isolated_home("ai")
     for stream in (sys.stdout, sys.stderr):
         with contextlib.suppress(AttributeError, OSError):
             stream.reconfigure(encoding="utf-8", errors="replace")  # type: ignore[union-attr]

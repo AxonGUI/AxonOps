@@ -18,7 +18,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from accept_m0 import _call, _js
+from accept_m0 import _call, _js, isolated_home
 from axon import AxonGUI
 
 
@@ -53,6 +53,7 @@ def _other_window(main_view):
 
 
 def main() -> int:
+    isolated_home("float")
     for stream in (sys.stdout, sys.stderr):
         with contextlib.suppress(AttributeError, OSError):
             stream.reconfigure(encoding="utf-8", errors="replace")  # type: ignore[union-attr]

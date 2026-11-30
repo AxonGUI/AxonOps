@@ -4,6 +4,8 @@
 
 ## [Unreleased]
 
+## [0.1.3] - 2026-11-30
+
 ### 新增
 
 - Telnet 连接（IAC 协商、NAWS 窗口大小、0xFF 转义），设备表单可选协议；`tests/test_telnet.py` 7 条、`accept_m1` 新增一条。

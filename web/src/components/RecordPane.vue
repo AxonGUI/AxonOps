@@ -187,6 +187,15 @@ onMounted(() => {
     return hits.value.length;
   };
   w.__stagedCount = () => staging.items.length;
+  w.__stagedKinds = () => staging.items.map((item) => item.kind);
+  w.__recordBlocks = () => {
+    const out: string[] = [];
+    editor.value?.state.doc.descendants((node) => {
+      if (node.type.name === "axonBlock") out.push(String(node.attrs.kind));
+      return true;
+    });
+    return out;
+  };
   w.__recordState = () => ({ id: currentId.value, title: title.value, status: status.value });
 });
 

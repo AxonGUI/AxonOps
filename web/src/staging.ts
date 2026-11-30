@@ -6,7 +6,7 @@
  */
 import { reactive } from "vue";
 
-export type StagedKind = "command" | "output" | "note";
+export type StagedKind = "command" | "output" | "note" | "test";
 
 export type Staged = {
   id: number;

@@ -6,7 +6,7 @@
  */
 import { Node, mergeAttributes } from "@tiptap/core";
 
-export type BlockKind = "command" | "output" | "transfer" | "note";
+export type BlockKind = "command" | "output" | "transfer" | "note" | "test";
 
 export const AxonBlock = Node.create({
   name: "axonBlock",

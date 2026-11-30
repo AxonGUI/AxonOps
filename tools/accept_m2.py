@@ -262,8 +262,24 @@ def check_scripts(app: Any, view: Any) -> Check:
             time.sleep(0.3)
         outcomes = _js(app, view, "window.__scriptCases()") or []
         text = str(_js(app, view, "window.__scriptLog()") or "")
-        ok = state == "done" and outcomes == ["passed"] and "MARKER-script-ran" in text
-        return Check("脚本能带参数运行并看到输出", ok, f"state={state} cases={outcomes} log={text[-80:]!r}")
+        # 跑完自动进暂存区，类型是 test；传送到记录后应落成 test 块
+        _wait(app, view, "window.__stagedCount && window.__stagedCount() > 0", 10.0)
+        kinds = _js(app, view, "window.__stagedKinds()") or []
+        _js_raw(app, view, "void window.__recordInsertStaged()", 3.0)
+        time.sleep(0.6)
+        blocks = _js(app, view, "window.__recordBlocks()") or []
+        ok = (
+            state == "done"
+            and outcomes == ["passed"]
+            and "MARKER-script-ran" in text
+            and kinds == ["test"]
+            and "test" in list(blocks)  # type: ignore[call-overload]
+        )
+        return Check(
+            "脚本能带参数运行并落成测试记录块",
+            ok,
+            f"state={state} cases={outcomes} staged={kinds} blocks={blocks} log={text[-60:]!r}",
+        )
     except Exception as exc:  # noqa: BLE001
         return Check("脚本能带参数运行并看到输出", False, f"{exc!r}")
 

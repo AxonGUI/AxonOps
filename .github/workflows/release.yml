@@ -88,7 +88,7 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y -qq xvfb libxkbcommon-x11-0 libxcb-cursor0 libxcb-icccm4 \
             libxcb-keysyms1 libxcb-shape0 libxcb-xinerama0 libxcb-randr0 libxcb-render-util0 \
-            libxkbcommon0 libegl1 libxkbfile1 libxshmfence1 libnss3 libasound2t64 fonts-noto-cjk
+            libxkbcommon0 libegl1 libxkbfile1 libxshmfence1 libnss3 libasound2 fonts-noto-cjk
       - name: 打包
         run: .venv/bin/python tools/build_app.py
       - name: 冒烟（打包产物 --smoke）

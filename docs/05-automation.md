@@ -65,7 +65,9 @@ def test_uptime(device, min_days, expect_model):
 
 - `device` 是内置 fixture：由运行器注入，返回绑定到目标设备的会话对象；
 - `params` 是 schema（子集 of JSON Schema），界面据此生成表单；
-- 一个脚本可以有多台设备参数化：`@pytest.mark.parametrize("device", DEVICES, indirect=True)`。
+- 一个脚本可以有多台设备参数化：`@pytest.mark.parametrize("device", DEVICES, indirect=True)`；
+- 跨设备协作用角色：`@pytest.mark.axon(roles={"A": "sw-core-01", "B": "sw-core-02"})`，
+  fixture 注入 `devices: dict[str, Device]`（脚本里 `devices["A"].run(...)`）。
 
 ### 运行器
 

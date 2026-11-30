@@ -47,6 +47,7 @@
 | [09 数据与安全](docs/09-data-security.md) | SQLite 表结构、文件布局、凭证、脱敏 |
 | [10 依赖选型](docs/10-dependencies.md) | 竞品怎么做的、每个库为什么选它、许可证 |
 | [11 测试与路线图](docs/11-testing-roadmap.md) | 自己怎么测、里程碑与验收、风险 |
+| [12 场景与通用化](docs/12-scenarios.md) | 内核三原语、11 个场景、通用化边界、场景包 |
 
 ## 设计原则
 

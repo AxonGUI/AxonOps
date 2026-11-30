@@ -98,9 +98,83 @@ class TerminalAdapter:
 - 提示符出现（正则来自设备档案）即认为输出结束；
 - 超过 32 KB 截断并标记「已截断，完整输出在 run 日志」。
 
-## 富文本渲染
+## 记录工作区（IDE 布局）
 
-编辑器用 **TipTap 3**（ProseMirror），每种 `kind` 是一个自定义 Node，`nodeView` 用 Vue 组件：
+记录页不是「预览器」，是**一个完整的编辑工作区**——和 VSCode 一样，左边文件树、中间标签页、
+右边面板、底下抽屉：
+
+```
+┌ 文件树 ─────────┬ 标签页 ────────────────────────────────────────┬ 传送插件 ───┐
+│ 2026-11/        │ [huawei-核心-变更.mdoc ×] [巡检模板.mdoc ×]   │ 待发送 3 条 │
+│  huawei-核心…   │ ┌ 面包屑：2026-11 / huawei-核心-变更.mdoc ──┐ │ ▸ 命令      │
+│  assets/        │ │                                         │ │ ▸ 传输      │
+│ 巡检模板.mdoc   │ │  所见即所得 / 源码（双视图，可分栏）    │ │ ▸ 测试结果  │
+│ README.mdoc     │ │                                         │ │ [发送到光标] │
+│                 ├─┴─────────────────────────────────────────┤ └─────────────┘
+│ ＋ 新建          │ 大纲 · 搜索 · 问题（断链附件）· 版本       │
+└─────────────────┴──────────────────────────────────────────┴───────────────┘
+状态栏：字数 · 光标位置 · 已保存 · 暂存 N 条
+```
+
+区域职责：
+
+| 区域 | 能力 |
+| --- | --- |
+| 左：文件树 | 新建/重命名（`F2`）/删除/拖拽移动/`Ctrl+P` 模糊跳转；`.mdoc`、`.md`、`assets/` 都可见 |
+| 中：标签页 | 多文档并行；拖出成窗口；`Ctrl+W` 关闭；改动未保存有圆点 |
+| 中：编辑器 | **双视图**：所见即所得（默认）⇄ 源码；可左右分栏同步滚动 |
+| 右：传送插件 | 待发送队列 + 拖拽/双击/快捷键把一条操作送到**光标位置** |
+| 底：抽屉 | 大纲、全局搜索（`Ctrl+Shift+F`）、问题（缺附件/坏指令）、版本历史 |
+| 状态栏 | 字数、光标行列、保存状态、暂存条数、当前视图模式 |
+
+### 编辑动作（这是「IDE」而不是「阅读器」的关键）
+
+| 动作 | 做法 |
+| --- | --- |
+| 自由写作 | 直接打字；Markdown 快捷输入（`#` 标题、`- ` 列表、` ``` ` 代码块、`>` 引用、表格） |
+| 插入块 | `/` 唤起块菜单；或从右侧面板拖入；或 `Ctrl+Shift+R` 发送暂存到光标 |
+| 编辑块内文本 | 块本身可**解锁**成可编辑文本（命令可改、输出可裁剪），锁定则防误改 |
+| 调整结构 | 块可折叠/拖动排序/复制/删除；标题折叠；大纲跳转 |
+| 附件 | 粘贴截图自动落 `assets/` 并插入图片节点；拖文件进来插附件 |
+| 查找替换 | `Ctrl+F` 当前文档、`Ctrl+Shift+F` 全工作区（FTS5）；支持正则 |
+| 版本 | 每次保存落版本；版本面板看 diff、可回滚、可另存 |
+| 命令面板 | `Ctrl+Shift+P`：新建文档、切换视图、插入块、运行脚本、导出 |
+
+## 存储格式：源文本是真身
+
+`.mdoc` 不是 JSON，而是 **Markdown + `:::` 指令块**（MyST / VitePress 同款写法）。
+理由：JSON 不可手改、diff 全是噪音、外部编辑器打开没法读。文本格式让 **git diff 有意义**，
+也让用户（和 AI）可以直接读写。
+
+```markdown
+# 核心交换机变更 2026-11-30
+
+变更单号 CHG-2026-1130-07，窗口 22:00–23:00。
+
+:::command{device="huawei-core-01" session="s-3f2a" ts="2026-11-30T22:04:11+08:00"}
+display interface brief
+---
+ETH0/0/1   up    up    1G
+:::
+
+:::transfer{device="huawei-core-01" file="vrpcfg.zip" bytes=18234 sha256="9f2c…"}
+:::
+
+平时也可以直接写普通 Markdown：**加粗**、`行内代码`、列表、表格、图片。
+```
+
+- 指令块 = `:::kind{属性}` + 正文 + `:::`；`kind` 对应 OperationEvent 的 `kind`；
+- 属性里放 `device/session/ts/id` 这类短元数据，长载荷放正文（命令、输出、表格）；
+- 遇到**不认识的 kind**：原样保留整段文本（round-trip 不丢数据），渲染成「未知块」提示；
+- 需要完整 JSON 时用 `:::raw{json=…}` 兜底；
+- 空的 `:::` 块不合法 → 问题面板报出来，不静默吞掉。
+
+**双视图是同一份文本的两个投影**：所见即所得用 TipTap 渲染指令块成卡片；源码视图直接编辑文本。
+两边切换不丢内容——解析失败时退回源码视图并标记该段，不允许「加载失败就清空」。
+
+## 块渲染（TipTap）
+
+每个 `kind` 是一个自定义 Node，`nodeView` 用 Vue 组件：
 
 ```ts
 // web/src/record/nodes/command.ts
@@ -108,71 +182,64 @@ export const CommandBlock = Node.create({
   name: "axonCommand",
   group: "block",
   atom: true,
-  addAttributes: () => ({ event: { default: null } }),
+  addAttributes: () => ({ attrs: { default: {} }, body: { default: "" } }),
   parseHTML: () => [{ tag: "div[data-axon-command]" }],
   renderHTML: ({ HTMLAttributes }) => ["div", mergeAttributes(HTMLAttributes, { "data-axon-command": "" })],
   addNodeView: () => VueNodeViewRenderer(CommandBlockView),
 })
 ```
 
-**注册表**让插件能加组件，而不改核心代码：
+序列化器把 Node 写回 `:::command{…}`，解析器把指令块读成 Node——**一对函数，双向可逆**，
+并有 round-trip 测试（文本 → Node → 文本 必须逐字相同）。
+
+**注册表**让插件加组件而不改核心：
 
 ```ts
 ctx.registerRichBlock({
   kind: "traffic-panel-snapshot",
-  component: TrafficSnapshot,        // Vue 组件
-  toJSON: (event) => ({ kind: event.kind, event }),
+  component: TrafficSnapshot,     // Vue 组件
+  toDirective: (event) => ({ kind: "traffic-panel-snapshot", attrs: {...}, body: event.payload }),
 })
 ```
 
-文档存储的是带 `event` 属性的节点（event 内容原样保留），所以：
-**编辑器版本升级不会破坏旧文档**；渲染器升级只影响显示。
+## 文件树
 
-### 编辑体验
-
-- 块可以折叠、可以删除、可以拖到别处（ProseMirror 拖放）；
-- 块旁边有「复制命令」「复制输出」「只看命令」三个快捷操作；
-- 相邻的 `command`+`output` 自动合成「命令对」卡片（可拆开）。
-
-## 文件树（VSCode 式）
-
-目录 = 工作区里的普通文件夹，文档 = `.mdoc`（JSON）+ `assets/` 附件：
+目录 = 工作区里的普通文件夹，文档 = `.mdoc`（文本）+ `assets/` 附件：
 
 ```
 workspace/
-├─ 2026-11/                      # 按月份分文件夹（用户可改）
+├─ 2026-11/
 │  ├─ huawei-核心-变更.mdoc
-│  └─ assets/
-│     └─ 01J9Z3….png
+│  └─ assets/01J9Z3….png
 ├─ 巡检模板.mdoc
 └─ .axonops/
-   ├─ index.sqlite               # 文档索引 + 全文检索
-   └─ journal/                   # 写前日志（崩溃恢复）
+   ├─ index.sqlite        # 文档索引 + FTS5
+   └─ journal/            # 写前日志（崩溃恢复）
 ```
-
-交互：双击重命名（`F2`）、右键菜单（新建/删除/复制路径/在文件中查找）、拖拽移动、
-模糊搜索（`Ctrl+P`，`fuse.js`）、`.mdoc` 与文件夹都可被搜索。
 
 ## 自动保存与版本
 
 1. 编辑 → 800 ms debounce → 写 `.mdoc.tmp` → `fsync` → rename（原子）；
 2. 写之前先写 `journal/<doc>.json`（含旧内容摘要），成功后删除；
 3. 启动时发现残留 journal → 提示「上次退出时未保存，恢复？」；
-4. 每次保存追加一行 `doc_versions`（内容 sha256 + 大小 + 时间，保留 50 个版本）；
-5. 版本面板可看 diff（`diff-match-patch`）并回滚。
+4. 每次保存追加一行 `doc_versions`（sha256 + 大小 + 时间，保留 50 个版本）；
+5. 版本面板看 diff（`diff-match-patch`）→ 回滚 / 另存为。
 
 ## 搜索
 
-- SQLite FTS5 索引：文档正文（TipTap JSON 抽纯文本）、命令、设备名；
-- 前端 `Ctrl+Shift+F` 面板：结果按文档分组，点条目跳到块（`scrollIntoView` + 高亮）。
+- SQLite FTS5 索引：正文抽纯文本、指令块属性（设备名、命令）、标签；
+- `Ctrl+Shift+F`：结果按文档分组，点条目跳到块并高亮；
+- 支持 `device:huawei-core-01`、`kind:command`、`tag:config` 这类过滤词。
 
 ## 热键
 
 | 键 | 动作 |
 | --- | --- |
-| `Ctrl+Shift+R` | 发送暂存区（全部） |
+| `Ctrl+Shift+R` | 发送暂存区到光标 |
 | `Ctrl+Shift+E` | 发送「只看过、未发送」 |
 | `Ctrl+Shift+D` | 丢弃暂存区（二次确认） |
-| `Ctrl+Z` | 撤回最近一次插入（不动设备） |
+| `Ctrl+Shift+M` | 切换 所见即所得 / 源码 |
+| `Ctrl+Shift+P` | 命令面板 |
 | `Ctrl+P` | 快速打开文档 |
-| `Ctrl+Shift+F` | 全文搜索 |
+| `Ctrl+Shift+F` | 全工作区搜索 |
+| `/` | 块菜单（行首） |

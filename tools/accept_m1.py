@@ -14,7 +14,7 @@ import sys
 import threading
 import time
 from pathlib import Path
-from typing import Any
+from typing import Any, ClassVar
 
 if str(Path(__file__).resolve().parent.parent) not in sys.path:
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -46,6 +46,15 @@ class EchoSession(asyncssh.SSHServerSession[Any]):
 
 
 class EchoServer(asyncssh.SSHServer):
+    # 跳板会收到 direct-tcpip 请求；验收靠这份记录证明目标确实是从跳板穿过去的
+    tunnels: ClassVar[list[tuple[str, int]]] = []
+
+    def connection_requested(
+        self, dest_host: str, dest_port: int, orig_host: str, orig_port: int
+    ) -> bool:
+        EchoServer.tunnels.append((dest_host, int(dest_port)))
+        return True
+
     def begin_auth(self, username: str) -> bool:
         return True
 
@@ -105,6 +114,17 @@ class Device:
             )
         self.port = int(self._server.sockets[0].getsockname()[1])
         self._ready.set()
+
+    def stop(self) -> None:
+        async def _close() -> None:
+            if self._server is not None:
+                self._server.close()
+                with contextlib.suppress(Exception):
+                    await asyncio.wait_for(self._server.wait_closed(), 2)
+
+        with contextlib.suppress(Exception):
+            asyncio.run_coroutine_threadsafe(_close(), self.loop).result(timeout=5)
+        self.loop.call_soon_threadsafe(self.loop.stop)
 
 
 class TelnetEcho:
@@ -267,6 +287,63 @@ def main() -> int:
                 break
             time.sleep(0.05)
         check("SSH 回显到页面", "hello-m1" in text, f"收到 {len(text)} 字符")
+
+        # 8) 跳板链：先连跳板，再从跳板打 direct-tcpip 连目标
+        EchoServer.tunnels.clear()
+        jump_dev = Device()
+        target_dev = Device()
+        try:
+            def _save(profile: dict[str, Any]) -> int:
+                res = ax(app, "conn", "save", [profile])
+                return int((res.get("value") or {}).get("id") or 0)
+
+            jump_id = _save({
+                "name": "m1-jump",
+                "host": "127.0.0.1",
+                "port": jump_dev.port,
+                "username": "ops",
+                "auth": "password",
+                "known_hosts": "off",
+            })
+            via_id = _save({
+                "name": "m1-via",
+                "host": "127.0.0.1",
+                "port": target_dev.port,
+                "username": "ops",
+                "auth": "password",
+                "known_hosts": "off",
+                "jump_ids": [jump_id],
+            })
+            opened = ax(
+                app,
+                "conn",
+                "open_ssh",
+                [via_id, "ssh-jump", 90, 24, "m1-pass", ["m1-pass"]],
+            )
+            check(
+                "跳板链建立会话",
+                bool((opened.get("value") or {}).get("ok")),
+                json.dumps(opened.get("value"))[:120],
+            )
+            ax(app, "terminal", "write", ["ssh-jump", "hello-jump\n"])
+            deadline = time.monotonic() + 10
+            jump_text = ""
+            while time.monotonic() < deadline:
+                pump()
+                jump_text = term_text(app)
+                if "hello-jump" in jump_text:
+                    break
+                time.sleep(0.05)
+            check("跳板链回显到页面", "hello-jump" in jump_text, f"收到 {len(jump_text)} 字符")
+            check(
+                "跳板收到 direct-tcpip 请求",
+                ("127.0.0.1", target_dev.port) in EchoServer.tunnels,
+                str(EchoServer.tunnels),
+            )
+            ax(app, "terminal", "close", ["ssh-jump"])
+        finally:
+            jump_dev.stop()
+            target_dev.stop()
 
         entry_ok = False
         for _ in range(100):

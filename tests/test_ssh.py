@@ -81,7 +81,11 @@ class _DeviceServer:
                 self._server.close()
                 await self._server.wait_closed()
 
-        asyncio.run_coroutine_threadsafe(_close(), self.loop).result(timeout=5)
+        try:
+            asyncio.run_coroutine_threadsafe(_close(), self.loop).result(timeout=5)
+        except TimeoutError:
+            # 还有活着的客户端连接时 wait_closed 会一直等；服务端已经不再接新连接即可
+            pass
         self.loop.call_soon_threadsafe(self.loop.stop)
         self._thread.join(5.0)
 
@@ -184,3 +188,64 @@ def test_accept_new_records_and_then_strict_works(device: _DeviceServer, tmp_pat
         known_hosts_file=str(known),
     )
     second.close()
+
+
+class _JumpServer(_EchoServer):
+    """跳板：记录它收到的 direct-tcpip 请求（证明目标确实是从它这里穿过去的）。"""
+
+    def __init__(self) -> None:
+        self.tunnels: list[tuple[str, int]] = []
+
+    def connection_requested(
+        self, dest_host: str, dest_port: int, orig_host: str, orig_port: int
+    ) -> bool:
+        self.tunnels.append((dest_host, dest_port))
+        return True
+
+
+class _JumpDevice(_DeviceServer):
+    def __init__(self) -> None:
+        super().__init__()
+        self.jump = _JumpServer()
+
+    async def _start(self) -> None:
+        host_key = asyncssh.generate_private_key("ssh-ed25519")
+        self._server = await asyncssh.create_server(
+            lambda: self.jump, "127.0.0.1", 0, server_host_keys=[host_key]
+        )
+        self.port = int(self._server.sockets[0].getsockname()[1])
+
+
+def test_jump_chain_tunnels_through_hop(device: _DeviceServer) -> None:
+    """经一跳连目标：目标能拿到回显，且跳板上确实出现了 direct-tcpip 请求。"""
+    jump = _JumpDevice().start()
+    try:
+        backend = SshBackend(
+            host="127.0.0.1",
+            port=device.port,
+            username="ops",
+            password=PASSWORD,
+            known_hosts="off",
+            jumps=[
+                {
+                    "host": "127.0.0.1",
+                    "port": jump.port,
+                    "username": "ops",
+                    "password": PASSWORD,
+                }
+            ],
+        )
+        try:
+            backend.start_shell()
+            backend.write(b"hello-jump\n")
+            chunk = b""
+            deadline = time.monotonic() + 10
+            while time.monotonic() < deadline and b"hello-jump" not in chunk:
+                chunk += backend.read()
+            assert b"hello-jump" in chunk
+        finally:
+            backend.close()
+        # 跳板收到过「连 127.0.0.1:<device.port>」的请求——没有跳板时这条请求不会存在
+        assert ("127.0.0.1", device.port) in jump.jump.tunnels
+    finally:
+        jump.stop()

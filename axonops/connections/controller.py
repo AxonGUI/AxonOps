@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import builtins
 import os
 from typing import Any
 
@@ -54,6 +55,7 @@ class ConnectionController:
         cols: int = 100,
         rows: int = 30,
         password: str | None = None,
+        jump_passwords: builtins.list[str] | None = None,
     ) -> dict[str, Any]:
         profile = store().get(int(conn_id))
         if profile is None:
@@ -65,6 +67,17 @@ class ConnectionController:
                 "ok": False,
                 "error": "这条连接用密码认证，但密码不在钥匙串里：请重新输入一次",
             }
+        jumps: builtins.list[dict[str, Any]] = []
+        supplied: builtins.list[str] = builtins.list(jump_passwords or [])
+        for index, jump_id in enumerate(profile.get("jump_ids") or []):
+            hop = store().get(int(jump_id))
+            if hop is None:
+                return {"ok": False, "error": f"跳板连接 {jump_id} 不存在"}
+            # 跳板密码优先用本次调用给的（界面里刚输入），其次钥匙串
+            hop_password = supplied[index] if index < len(supplied) else None
+            if hop_password is None:
+                hop_password = secrets.load_password(int(jump_id))
+            jumps.append({**hop, "password": hop_password})
         try:
             backend = SshBackend(
                 host=str(profile["host"]),
@@ -75,6 +88,7 @@ class ConnectionController:
                 known_hosts=str(profile["known_hosts"] or "strict"),
                 cols=int(cols),
                 rows=int(rows),
+                jumps=jumps,
             )
             backend.start_shell()
         except Exception as exc:  # noqa: BLE001 - 连不上要把原因原样给用户

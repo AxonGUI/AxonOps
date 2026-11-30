@@ -16,12 +16,17 @@
 # tests/fixtures/ssh_server.py
 import asyncssh
 
+
 @pytest.fixture
 async def ssh_device(tmp_path):
     host_key = asyncssh.generate_private_key("ssh-ed25519")
     server = await asyncssh.create_server(
-        Server, "127.0.0.1", 0, server_host_keys=[host_key],
-        process_factory=FakeShell, sftp_factory=FakeSFTP,
+        Server,
+        "127.0.0.1",
+        0,
+        server_host_keys=[host_key],
+        process_factory=FakeShell,
+        sftp_factory=FakeSFTP,
     )
     yield f"127.0.0.1:{server.sockets[0].getsockname()[1]}", tmp_path
     server.close()

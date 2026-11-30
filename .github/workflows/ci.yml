@@ -50,3 +50,49 @@ jobs:
           python-version: "3.12"
       - run: uv sync --extra dev
       - run: .venv/Scripts/python tools/accept_m0.py
+
+  # 终端探针：PTY/ConPTY → Axon 通道 → 页面（Linux 用 pty，Windows 用 ConPTY/winpty）
+  spike-terminal:
+    name: 终端探针（${{ matrix.os }}）
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+      - uses: astral-sh/setup-uv@v10.4.0
+        with:
+          python-version: "3.12"
+      - run: uv sync --extra dev --extra winpty
+      - name: 准备前端包（npm 的 axon-gui 里有 UMD 构建）
+        shell: bash
+        run: |
+          npm pack axon-gui@1.5.0 --silent
+          tar -xzf axon-gui-1.5.0.tgz
+          cp package/dist/axon.umd.cjs spikes/spike_terminal/web/axon.bundle.js
+      - name: Linux 依赖
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq xvfb libxkbcommon-x11-0 libxcb-cursor0 libxcb-icccm4 \
+            libxcb-keysyms1 libxcb-shape0 libxcb-xinerama0 libxcb-randr0 libxcb-render-util0
+      - name: 跑探针
+        shell: bash
+        env:
+          QT_QPA_PLATFORM: ${{ runner.os == 'Linux' && 'xcb' || 'windows' }}
+        run: |
+          if [ "$RUNNER_OS" = "Linux" ]; then
+            xvfb-run -a .venv/bin/python spikes/spike_terminal/spike.py --json spike-terminal.json
+          else
+            .venv/Scripts/python spikes/spike_terminal/spike.py --json spike-terminal.json
+          fi
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: spike-terminal-${{ matrix.os }}
+          path: spike-terminal.json
+          if-no-files-found: warn

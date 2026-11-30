@@ -9,6 +9,7 @@ import json
 import re
 import sys
 from pathlib import Path
+from typing import Any
 
 import jsonschema
 
@@ -16,8 +17,10 @@ ROOT = Path(__file__).resolve().parent.parent
 CONTRACTS = ROOT / "contracts"
 
 
-def load(name: str) -> object:
-    return json.loads((CONTRACTS / name).read_text(encoding="utf-8"))
+def load(name: str) -> dict[str, Any]:
+    data = json.loads((CONTRACTS / name).read_text(encoding="utf-8"))
+    assert isinstance(data, dict), f"{name} 顶层必须是对象"
+    return data
 
 
 def check_schemas() -> list[str]:
@@ -33,8 +36,8 @@ def check_schemas() -> list[str]:
 
 def check_examples() -> list[str]:
     problems: list[str] = []
-    event_schema = load("operation-event.schema.json")
-    plugin_schema = load("plugin.schema.json")
+    event_schema: Any = load("operation-event.schema.json")
+    plugin_schema: Any = load("plugin.schema.json")
     for path in sorted((CONTRACTS / "examples").glob("*.json")):
         doc = json.loads(path.read_text(encoding="utf-8"))
         schema = plugin_schema if path.stem == "plugin" else event_schema
@@ -70,9 +73,13 @@ def check_reference_sync() -> list[str]:
     ref = ROOT / "docs" / "14-reference.md"
     if not ref.exists():
         return problems
-    pattern = re.compile(load("operation-event.schema.json")["properties"]["kind"]["pattern"])
+    schema = load("operation-event.schema.json")
+    pattern = re.compile(schema["properties"]["kind"]["pattern"])
     for raw in ref.read_text(encoding="utf-8").splitlines():
-        for kind in re.findall(r"`((?:command|output|transfer|test-run|test-case|ai-|session|plugin\.)[a-z0-9./-]*)`", raw):
+        for kind in re.findall(
+            r"`((?:command|output|transfer|test-run|test-case|ai-|session|plugin\.)[a-z0-9./-]*)`",
+            raw,
+        ):
             if "/" not in kind and kind not in {"command", "output", "transfer", "session"}:
                 continue
             if not pattern.fullmatch(kind.replace("plugin.<id>", "plugin.demo.snapshot")):

@@ -1,8 +1,0 @@
-LICENSE
-README.md
-pyproject.toml
-axonops.egg-info/PKG-INFO
-axonops.egg-info/SOURCES.txt
-axonops.egg-info/dependency_links.txt
-axonops.egg-info/requires.txt
-axonops.egg-info/top_level.txt

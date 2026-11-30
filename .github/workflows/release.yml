@@ -1,0 +1,82 @@
+name: Release
+
+# M0 之前 axonops/app.py 还不存在，所有 job 会被 skip（不是失败）。
+# 这样 tag 不会产生空 release，也不会因为「还没实现」而红。
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    name: Windows x64（主产物）
+    if: ${{ hashFiles('axonops/app.py') != '' }}
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.0
+        with:
+          python-version: "3.12"
+      - run: uv sync --extra dev
+      - name: 打包（onedir）
+        shell: pwsh
+        run: |
+          .venv\Scripts\python -m PyInstaller --noconfirm --windowed --onedir `
+            --name AxonOps --add-data "web;web" axonops\app.py
+      - name: 冒烟（能起窗口、进程能退）
+        shell: pwsh
+        run: |
+          $p = Start-Process dist\AxonOps\AxonOps.exe -PassThru
+          Start-Sleep -Seconds 8
+          if ($p.HasExited) { throw "进程启动后立即退出（exit=$($p.ExitCode)）" }
+          Stop-Process -Id $p.Id -Force
+      - name: 压缩产物
+        shell: pwsh
+        run: Compress-Archive -Path dist\AxonOps\* -DestinationPath AxonOps-windows-x64.zip
+      - uses: actions/upload-artifact@v7
+        with:
+          name: AxonOps-windows-x64
+          path: AxonOps-windows-x64.zip
+          if-no-files-found: error
+
+  smoke-posix:
+    name: ${{ matrix.os }} 冒烟
+    if: ${{ hashFiles('axonops/app.py') != '' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, ubuntu-22.04]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.0
+        with:
+          python-version: "3.12"
+      - run: uv sync --extra dev
+      - name: 起窗口自检（真窗口，cocoa / xcb）
+        env:
+          QT_QPA_PLATFORM: ${{ matrix.os == 'macos-latest' && 'cocoa' || 'xcb' }}
+        run: |
+          if [ "$(uname)" = "Linux" ]; then
+            sudo apt-get update -qq && sudo apt-get install -y -qq xvfb libxkbcommon-x11-0 libxcb-cursor0 libxcb-icccm4 libxcb-keysyms1 libxcb-shape0 libxcb-xinerama0 libxcb-randr0 libxcb-render-util0
+            xvfb-run -a .venv/bin/python tools/accept_m0.py
+          else
+            .venv/bin/python tools/accept_m0.py
+          fi
+
+  publish:
+    name: 发布资产
+    needs: [build-windows]
+    if: ${{ hashFiles('axonops/app.py') != '' }}
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          path: artifacts
+      - uses: softprops/action-gh-release@v3
+        with:
+          files: artifacts/**/*
+          generate_release_notes: true

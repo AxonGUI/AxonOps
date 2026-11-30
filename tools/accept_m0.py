@@ -6,8 +6,8 @@
 
 from __future__ import annotations
 
+import importlib
 import os
-import subprocess
 import sys
 from dataclasses import dataclass
 
@@ -20,8 +20,9 @@ class Check:
 
 
 def check_package() -> Check:
+    # 用 importlib 而不是静态 import：M0 之前 axonops.app 不存在，静态 import 会让 mypy 报错
     try:
-        import axonops  # noqa: F401
+        importlib.import_module("axonops")
     except ModuleNotFoundError:
         return Check("axonops 包可导入", False, "未实现：axonops/__init__.py")
     return Check("axonops 包可导入", True, "-")
@@ -29,16 +30,15 @@ def check_package() -> Check:
 
 def check_window() -> Check:
     try:
-        import axonops.app  # noqa: F401
+        module = importlib.import_module("axonops.app")
     except ModuleNotFoundError:
         return Check("主窗口可见", False, "未实现：axonops/app.py")
     try:
-        from axonops.app import main  # type: ignore[attr-defined]
-
-        view = main(block=False)
-        visible = bool(view.isVisible()) and bool(view.windowHandle().isExposed())
-        return Check("主窗口可见", visible, f"isVisible={view.isVisible()}")
-    except Exception as exc:  # pragma: no cover - 未实现阶段的兜底
+        view = module.main(block=False)
+        handle = view.windowHandle()
+        visible = bool(view.isVisible()) and bool(handle is not None and handle.isExposed())
+        return Check("主窗口可见", visible, f"isVisible={view.isVisible()} isExposed={visible}")
+    except Exception as exc:  # noqa: BLE001  # pragma: no cover - 未实现阶段的兜底
         return Check("主窗口可见", False, f"启动失败：{exc!r}")
 
 

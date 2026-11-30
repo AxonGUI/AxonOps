@@ -7,8 +7,10 @@
 from __future__ import annotations
 
 import json
+import time
 import urllib.error
 import urllib.request
+from collections.abc import Iterator
 from dataclasses import dataclass, field
 from typing import Protocol
 
@@ -31,6 +33,17 @@ class Completion:
     tool_calls: list[ToolCall] = field(default_factory=list)
 
 
+@dataclass(frozen=True)
+class StreamEnd:
+    """流式回复的最后一块：整段文字 +（可能的）工具调用。
+
+    流里前面的每个 `str` 是增量文字，调用方边收边显示；`StreamEnd` 才是
+    「这条消息最终是什么」，落库与工具处理都以它为准——流式与落库不能两份真值。
+    """
+
+    completion: Completion
+
+
 class Provider(Protocol):
     @property
     def name(self) -> str: ...
@@ -40,6 +53,10 @@ class Provider(Protocol):
     def complete(
         self, messages: list[dict[str, str]], tools: list[dict[str, object]] | None = None
     ) -> Completion: ...
+
+    def stream(
+        self, messages: list[dict[str, str]], tools: list[dict[str, object]] | None = None
+    ) -> Iterator[str | StreamEnd]: ...
 
 
 @dataclass(frozen=True)
@@ -68,6 +85,18 @@ class ScriptedProvider:
                 arguments = {}
             return Completion(text=f"（scripted）要用 {name}", tool_calls=[ToolCall(name=name, arguments=arguments)])
         return Completion(text=self.reply.format(last=last))
+
+    def stream(
+        self, messages: list[dict[str, str]], tools: list[dict[str, object]] | None = None
+    ) -> Iterator[str | StreamEnd]:
+        """按 6 个字符一片吐出来，让前端真的经历"边收边显示"。"""
+        completion = self.complete(messages, tools)
+        text = completion.text
+        step = 6
+        for start in range(0, len(text), step):
+            time.sleep(0.04)
+            yield text[start : start + step]
+        yield StreamEnd(completion)
 
 
 @dataclass(frozen=True)
@@ -121,3 +150,59 @@ class OpenAICompatibleProvider:
                 arguments = {}
             calls.append(ToolCall(name=name, arguments=arguments))
         return Completion(text=str(message.get("content") or ""), tool_calls=calls)
+
+    def stream(
+        self, messages: list[dict[str, str]], tools: list[dict[str, object]] | None = None
+    ) -> Iterator[str | StreamEnd]:
+        """真流式：SSE 的每个 `data:` 增量直接吐给调用方。
+
+        `tools` 也带上：模型可能先吐几个字再请求工具，那段文字不是最终答案，
+        由调用方用 `StreamEnd` 的结果覆盖。
+        """
+        body: dict[str, object] = {"model": self.model, "messages": messages, "stream": True}
+        if tools:
+            body["tools"] = tools
+            body["tool_choice"] = "auto"
+        request = urllib.request.Request(
+            self.base_url.rstrip("/") + "/chat/completions",
+            data=json.dumps(body, ensure_ascii=False).encode("utf-8"),
+            method="POST",
+            headers={
+                "Content-Type": "application/json",
+                "Accept": "text/event-stream",
+                **({"Authorization": f"Bearer {self.api_key}"} if self.api_key else {}),
+            },
+        )
+        text_parts: list[str] = []
+        calls: list[ToolCall] = []
+        try:
+            with urllib.request.urlopen(request, timeout=self.timeout) as response:
+                for raw in response:
+                    line = raw.decode("utf-8", errors="replace").strip()
+                    if not line.startswith("data:"):
+                        continue
+                    data = line[5:].strip()
+                    if data == "[DONE]":
+                        break
+                    try:
+                        chunk = json.loads(data)
+                        delta = chunk["choices"][0].get("delta") or {}
+                    except (json.JSONDecodeError, KeyError, IndexError, TypeError):
+                        continue
+                    piece = delta.get("content")
+                    if isinstance(piece, str) and piece:
+                        text_parts.append(piece)
+                        yield piece
+                    for item in delta.get("tool_calls") or []:
+                        function = (item or {}).get("function") or {}
+                        name = str(function.get("name") or "")
+                        if not name:
+                            continue  # 增量里先是 index+空 name，参数分片后才齐
+                        try:
+                            arguments = json.loads(function.get("arguments") or "{}")
+                        except json.JSONDecodeError:
+                            arguments = {}
+                        calls.append(ToolCall(name=name, arguments=arguments))
+        except (urllib.error.URLError, TimeoutError) as exc:
+            raise ProviderError(f"模型端点不可用：{exc}") from exc
+        yield StreamEnd(Completion(text="".join(text_parts), tool_calls=calls))

@@ -23,6 +23,10 @@
           <span class="who">{{ message.role === "user" ? "你" : "模型" }}</span>
           <span class="text">{{ message.content }}</span>
         </div>
+        <div v-if="streaming" class="message assistant streaming" data-testid="ai-streaming">
+          <span class="who">模型</span>
+          <span class="text">{{ streaming }}</span>
+        </div>
         <p v-if="error" class="error">{{ error }}</p>
       </div>
       <details class="tools">
@@ -51,8 +55,8 @@
 </template>
 
 <script setup lang="ts">
-import { onMounted, ref } from "vue";
-import { call } from "../axon";
+import { onMounted, onBeforeUnmount, ref } from "vue";
+import { call, on } from "../axon";
 
 type Message = { role: string; content: string };
 type Conversation = { id: number; title: string };
@@ -67,6 +71,10 @@ const draft = ref("");
 const error = ref("");
 const tools = ref<Tool[]>([]);
 const pending = ref<Pending[]>([]);
+// 流式回复：边收边显示，落库以 send 返回的整段为准（流只是「过程」，不是第二个真值）
+const streaming = ref("");
+const chunks = ref(0);
+let stopChunks: (() => void) | null = null;
 
 async function loadSettings() {
   const settings = (await call("ai", "settings", [])) as { enabled?: boolean } | null;
@@ -129,9 +137,12 @@ async function submit() {
   if (!currentId.value) await newConversation();
   draft.value = "";
   error.value = "";
+  streaming.value = "";
+  chunks.value = 0;
   const result = (await call("ai", "send", [String(currentId.value), text])) as
     | { ok: boolean; messages?: Message[]; error?: string; tool_calls?: Array<Record<string, unknown>> }
     | null;
+  streaming.value = "";
   if (result?.ok) messages.value = result.messages || [];
   else error.value = String(result?.error || "发送失败");
   messages.value = ((await call("ai", "messages", [String(currentId.value)])) as Message[] | null) || messages.value;
@@ -143,6 +154,18 @@ async function submit() {
 
 onMounted(async () => {
   await loadSettings();
+  stopChunks = on("ai:chunk", (payload: unknown) => {
+    const item = (Array.isArray(payload) ? payload[0] : payload) as
+      | { conversation_id?: string | number; text?: string }
+      | undefined;
+    if (!item?.text) return;
+    if (item.conversation_id != null && String(item.conversation_id) !== String(currentId.value)) return;
+    streaming.value += item.text;
+    chunks.value += 1;
+    const w = window as unknown as Record<string, unknown>;
+    w.__aiChunks = chunks.value;
+    w.__aiStreaming = streaming.value;
+  });
   const w = window as unknown as Record<string, unknown>;
   w.__aiToggle = (value: boolean) => toggle(value);
   w.__aiSend = async (text: string) => {
@@ -163,6 +186,9 @@ onMounted(async () => {
   w.__aiReject = (id: string) => reject(id);
   w.__aiReload = () => loadTools();
   w.__aiEnabled = () => enabled.value;
+});
+onBeforeUnmount(() => {
+  stopChunks?.();
 });
 </script>
 

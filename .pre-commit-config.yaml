@@ -1,0 +1,35 @@
+# 只做「机器能判对错」的事；文档措辞交给 review，不交给钩子。
+default_stages: [pre-commit]
+exclude: ^(\.venv|node_modules|runs)/
+repos:
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v6.0.0
+    hooks:
+      - id: trailing-whitespace
+        types: [text]
+        exclude: \.md$
+      - id: end-of-file-fixer
+        types: [text]
+      - id: check-json
+      - id: check-yaml
+      - id: check-merge-conflict
+      - id: check-added-large-files
+        args: ["--maxkb=2048"]
+
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.14.10
+    hooks:
+      - id: ruff
+        args: ["--fix"]
+        types_or: [python]
+      - id: ruff-format
+        types_or: [python]
+
+  - repo: local
+    hooks:
+      - id: contracts
+        name: 契约检查（schema / 示例 / 错误码）
+        entry: .venv/bin/python tools/check_contracts.py
+        language: system
+        pass_filenames: false
+        files: ^(contracts/|tools/check_contracts\.py|docs/14-reference\.md)

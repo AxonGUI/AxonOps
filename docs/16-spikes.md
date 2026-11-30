@@ -56,10 +56,25 @@ Python 类即可。M1 的 `fixtures/device.py` 直接把这个脚本泛化。
 必须分片（这与 04 里「传输块 256KB」是两回事：那是 SFTP 的块，不是通道的单条消息上限，
 SFTP 走的是 `axon://` 资产 + Python 侧自己切块）。
 
-**还没验的**：Windows ConPTY（`spikes/spike_terminal/spike.py` 里 `WinConPty` 已写好，
-用 winpty `PTY.read(blocking=False)`）、`vim`/`top` 这类全屏 TUI 的真实刷新（依赖 xterm 渲染，
-本探针不画终端）、中文输入法、8MB 级输出。CI 里已加 `spike-terminal` job（ubuntu + windows），
-Windows 侧的读数以 CI 为准。
+### Windows ConPTY（CI windows-latest，2026-11-30）
+
+同一脚本，`WinConPty` 走 pywinpty 3.1.2 的 `PTY.read(blocking=False)`，起 `cmd.exe`：
+
+| 检查 | 结果 | 说明 |
+| --- | --- | --- |
+| 命令回显 | PASS | `echo axon-ok` 回来（cmd 会先回显命令行本身） |
+| PTY 语义 | PASS | `isatty` → `True`（ConPTY 生效，不是管道） |
+| Ctrl+C | **SKIP** | 写 `0x03` **没有**触发 `CTRL_C_EVENT`：CI 实测 13.7s 后 shell 仍无响应。待 win-axon 真机复核（可能是 pywinpty 该版本不转译控制字符，或需要 `GenerateConsoleCtrlEvent`） |
+| 2MB 输出 | PASS | 1.91MB / 5.59s = **0.34MB/s**，68 帧 |
+| resize | PASS | 120×40，不崩 |
+
+**结论**：Windows 侧数据通路成立（回显、isatty、吞吐、resize 全过），唯一未闭环的是 Ctrl+C
+的语义。这条必须在 M1 之前解决——终端里不能中断等于不能用。两个候选方案：① 用
+`GenerateConsoleCtrlEvent(CTRL_C_EVENT, 0)`（需要进程组句柄，ConPTY 下可行）；② winpty 换成
+`pywinpty` 的 `PTY.write` + `` 之外的控制通道。**已标 SKIP，不当作通过。**
+
+**还没验的**：`vim`/`top` 这类全屏 TUI 的真实刷新（依赖 xterm 渲染，本探针不画终端）、
+中文输入法、8MB 级输出、Windows 下 Ctrl+C（见上）。
 
 ## 待跑：TipTap 自定义块往返与性能
 

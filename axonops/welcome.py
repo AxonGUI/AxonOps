@@ -66,8 +66,11 @@ def show(view: object) -> None:  # pragma: no cover - 需要真实窗口
     layout.addWidget(heading)
     layout.addWidget(body)
     layout.addWidget(buttons)
-    dialog.exec()
-    mark_welcomed()
+    # 非阻塞：说明框开着的时候主窗口照常可用，关掉才写标记。
+    # 用 exec() 会卡住启动流程——验收脚本和「打开就能用」都会被它拖住。
+    dialog.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose, True)
+    dialog.finished.connect(lambda _result: mark_welcomed())
+    dialog.open()
 
 
 def maybe_show(view: object) -> None:  # pragma: no cover - 需要真实窗口

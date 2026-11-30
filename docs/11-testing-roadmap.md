@@ -114,3 +114,11 @@ Windows：用 `com0com` 虚拟串口（CI 上跳过，标 `skip(platform)`，与
 ## 不做（再次声明）
 
 RDP/VNC、云端同步、移动端、多租户堡垒机、自动更新。这五条任何一条进来都会改变产品性质。
+
+## 里程碑补充：M5 包含聊天浮窗
+
+- 第二个窗口（`AxonShellWindow`，`alwaysOnTop`）+ `/float` 路由；
+- 会话共享：两边订阅同一 `ConversationStore`，浮窗发消息主窗口同步；
+- 几何/置顶/透明度的持久化与还原；
+- 验收：关掉浮窗后流式回答继续跑完；浮窗置顶在 Windows/macOS/Linux(cocoa/xcb) 三平台真实置顶；
+  浮窗内无法触发需要确认的工具调用。

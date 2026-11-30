@@ -300,6 +300,33 @@ def check_ai(app: Any, view: Any) -> Check:
         return Check("AI 默认关，打开后能对话", False, f"{exc!r}")
 
 
+def check_ai_tools(app: Any, view: Any) -> Check:
+    """工具默认无权；红工具要确认；拒绝后待确认列表清空。"""
+    try:
+        _js_raw(app, view, "void window.__aiToggle(true)", 3.0)
+        _wait(app, view, "window.__aiEnabled() === true", 10.0)
+        _js_raw(app, view, "void window.__aiSetTool('script.run', true)", 3.0)
+        _wait(app, view, "window.__aiTools().some((t) => t.name === 'script.run' && t.enabled)", 10.0)
+        _js_raw(app, view, "void window.__aiPropose('script.run', '{\"script\":\"nope\"}')", 4.0)
+        _wait(app, view, "window.__aiPending().length === 1", 10.0)
+        import json as _json
+
+        pending = _js(app, view, "JSON.stringify(window.__aiPending())") or "[]"
+        items = _json.loads(str(pending))
+        pending_id = str(items[0]["id"]) if items else ""
+        _js_raw(app, view, f"void window.__aiReject('{pending_id}')", 3.0)
+        _wait(app, view, "window.__aiPending().length === 0", 10.0)
+        _js_raw(app, view, "void window.__aiSetTool('device.list', true)", 3.0)
+        _js_raw(app, view, "void window.__aiPropose('device.list', '{}')", 3.0)
+        time.sleep(0.6)
+        _js_raw(app, view, "void window.__aiReload()", 2.0)
+        time.sleep(0.4)
+        ok = str(pending).count("script.run") == 1 and bool(pending_id)
+        return Check("危险工具要确认、拒绝后清空", ok, f"pending={str(pending)[:120]} id={pending_id}")
+    except Exception as exc:  # noqa: BLE001
+        return Check("危险工具要确认、拒绝后清空", False, f"{exc!r}")
+
+
 def check_delete(app: Any, view: Any) -> Check:
     try:
         created = _call(app, view, "doc", "create", ["M2 待删"])
@@ -340,6 +367,7 @@ def main() -> int:
         check_plugin_install(app, view),
         check_scripts(app, view),
         check_ai(app, view),
+        check_ai_tools(app, view),
         check_delete(app, view),
     ]
     view.close()

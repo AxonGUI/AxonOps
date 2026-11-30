@@ -27,6 +27,11 @@ CREATE TABLE IF NOT EXISTS messages (
   created REAL NOT NULL
 );
 CREATE TABLE IF NOT EXISTS ai_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS ai_tools (name TEXT PRIMARY KEY, enabled INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS ai_pending (
+  id TEXT PRIMARY KEY, tool TEXT NOT NULL, risk TEXT NOT NULL,
+  args TEXT NOT NULL, created REAL NOT NULL, status TEXT NOT NULL DEFAULT 'pending'
+);
 """
 
 
@@ -68,6 +73,26 @@ def _require(conversation_id: Any) -> int:
         raise ValueError(f"会话 id 不是整数：{conversation_id!r}") from exc
 
 
+def _tool_enabled(name: str) -> bool:
+    with _db() as conn:
+        row = conn.execute("SELECT enabled FROM ai_tools WHERE name = ?", (name,)).fetchone()
+    return bool(row and row["enabled"])
+
+
+def _set_tool_flag(name: str, enabled: bool) -> dict[str, Any]:
+    from axonops.ai.tools import TOOLS
+
+    if name not in TOOLS:
+        return {"ok": False, "error": f"没有这个工具：{name}"}
+    with _db() as conn:
+        conn.execute(
+            "INSERT INTO ai_tools(name, enabled) VALUES(?, ?) "
+            "ON CONFLICT(name) DO UPDATE SET enabled = excluded.enabled",
+            (name, 1 if enabled else 0),
+        )
+    return {"ok": True, "name": name, "enabled": enabled}
+
+
 @AxonController(["*"], id="ai")
 class AIController:
     """会话、消息、开关。**不执行工具**——工具由 M5 后半段的桥接层负责。"""
@@ -96,6 +121,102 @@ class AIController:
                     (key, "1" if value is True else "0" if value is False else str(value)),
                 )
         return {"ok": True, **self.settings()}
+
+    def tools(self) -> list[dict[str, Any]]:
+        from axonops.ai.tools import TOOLS
+
+        with _db() as conn:
+            rows = {row["name"]: bool(row["enabled"]) for row in conn.execute("SELECT name, enabled FROM ai_tools")}
+        return [
+            {"name": spec.name, "risk": spec.risk, "description": spec.description,
+             "enabled": rows.get(spec.name, False)}
+            for spec in TOOLS.values()
+        ]
+
+    def set_tool(self, name: str, enabled: bool) -> dict[str, Any]:
+        return _set_tool_flag(name, enabled)
+
+    def propose(self, tool: str, args_json: str = "{}") -> dict[str, Any]:
+        """白工具直接执行；红工具挂起等确认。两条都写审计。"""
+        import uuid
+
+        from axonops.ai.tools import TOOLS, audit
+
+        spec = TOOLS.get(tool)
+        if spec is None:
+            return {"ok": False, "error": f"没有这个工具：{tool}"}
+        if not _tool_enabled(tool):
+            audit(tool, spec.risk, {}, "disabled")
+            return {"ok": False, "error": f"工具 {tool} 没打开（在 AI 页逐个开关）"}
+        try:
+            values = json.loads(args_json or "{}")
+        except json.JSONDecodeError as exc:
+            return {"ok": False, "error": f"参数不是合法 JSON：{exc}"}
+        if not isinstance(values, dict):
+            return {"ok": False, "error": "参数必须是对象"}
+        payload = cast(dict[str, Any], values)
+        if spec.risk == "dangerous":
+            pending_id = uuid.uuid4().hex[:12]
+            with _db() as conn:
+                conn.execute(
+                    "INSERT INTO ai_pending(id, tool, risk, args, created) VALUES(?,?,?,?,?)",
+                    (pending_id, tool, spec.risk, json.dumps(payload, ensure_ascii=False), time.time()),
+                )
+            audit(tool, spec.risk, payload, "pending")
+            return {"ok": True, "pending_id": pending_id, "tool": tool, "risk": spec.risk,
+                    "summary": spec.description}
+        try:
+            result = spec.handler(payload)
+        except Exception as exc:  # noqa: BLE001 - 工具失败要回到对话里，不能把工作台带崩
+            audit(tool, spec.risk, payload, "error", {"error": str(exc)})
+            return {"ok": False, "error": f"工具执行失败：{exc}"}
+        audit(tool, spec.risk, payload, "ok", result)
+        return {"ok": True, "executed": True, "result": result}
+
+    def pending(self) -> list[dict[str, Any]]:
+        with _db() as conn:
+            rows = conn.execute(
+                "SELECT id, tool, risk, args, created FROM ai_pending WHERE status = 'pending' ORDER BY created"
+            ).fetchall()
+        return [
+            {"id": row["id"], "tool": row["tool"], "risk": row["risk"],
+             "args": json.loads(row["args"]), "created": row["created"]}
+            for row in rows
+        ]
+
+    def confirm(self, pending_id: str) -> dict[str, Any]:
+        from axonops.ai.tools import TOOLS, audit
+
+        with _db() as conn:
+            row = conn.execute("SELECT * FROM ai_pending WHERE id = ?", (pending_id,)).fetchone()
+        if row is None or row["status"] != "pending":
+            return {"ok": False, "error": "没有这条待确认操作（可能已被确认或拒绝）"}
+        spec = TOOLS.get(str(row["tool"]))
+        if spec is None:
+            return {"ok": False, "error": f"工具已不存在：{row['tool']}"}
+        payload = cast(dict[str, Any], json.loads(row["args"]))
+        try:
+            result = spec.handler(payload)
+        except Exception as exc:  # noqa: BLE001
+            with _db() as conn:
+                conn.execute("UPDATE ai_pending SET status = 'failed' WHERE id = ?", (pending_id,))
+            audit(spec.name, spec.risk, payload, "error", {"error": str(exc)})
+            return {"ok": False, "error": f"执行失败：{exc}"}
+        with _db() as conn:
+            conn.execute("UPDATE ai_pending SET status = 'done' WHERE id = ?", (pending_id,))
+        audit(spec.name, spec.risk, payload, "confirmed", result)
+        return {"ok": True, "executed": True, "result": result}
+
+    def reject(self, pending_id: str) -> dict[str, Any]:
+        from axonops.ai.tools import audit
+
+        with _db() as conn:
+            row = conn.execute("SELECT tool, risk, args FROM ai_pending WHERE id = ?", (pending_id,)).fetchone()
+            if row is None:
+                return {"ok": False, "error": "没有这条待确认操作"}
+            conn.execute("UPDATE ai_pending SET status = 'rejected' WHERE id = ?", (pending_id,))
+        audit(str(row["tool"]), str(row["risk"]), cast(dict[str, Any], json.loads(row["args"])), "rejected")
+        return {"ok": True, "rejected": True}
 
     def conversations(self) -> list[dict[str, Any]]:
         with _db() as conn:

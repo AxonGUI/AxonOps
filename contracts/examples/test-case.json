@@ -1,0 +1,23 @@
+{
+  "v": 1,
+  "kind": "test-case",
+  "ts": "2026-11-30T10:00:00+08:00",
+  "session": {
+    "id": "s-1",
+    "protocol": "ssh",
+    "device_id": "d-huawei-s5735",
+    "title": "核心交换机"
+  },
+  "actor": {
+    "type": "automation"
+  },
+  "payload": {
+    "name": "test_uptime",
+    "status": "failed",
+    "message": "运行 12 天 < 30 天"
+  },
+  "meta": {
+    "run_id": "r-7",
+    "case_id": "r-7::test_uptime"
+  }
+}

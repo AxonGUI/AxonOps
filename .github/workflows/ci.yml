@@ -1,0 +1,52 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  contracts:
+    name: 契约检查
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.0
+        with:
+          python-version: "3.12"
+      - run: uv sync --extra dev
+      - run: .venv/bin/python tools/check_contracts.py
+
+  spikes:
+    name: 探针 ${{ matrix.os }} / ${{ matrix.python }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-22.04]
+        python: ["3.12", "3.15"]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.0
+        with:
+          python-version: ${{ matrix.python }}
+      - run: uv sync --extra dev
+      - name: asyncssh 双角色探针（进程内服务端 + 客户端 + 转发）
+        shell: bash
+        run: .venv/Scripts/python spikes/spike_ssh/spike.py || .venv/bin/python spikes/spike_ssh/spike.py
+
+  m0-acceptance:
+    name: M0 验收（当前应为红）
+    runs-on: windows-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.0
+        with:
+          python-version: "3.12"
+      - run: uv sync --extra dev
+      - run: .venv/Scripts/python tools/accept_m0.py

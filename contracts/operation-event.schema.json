@@ -1,0 +1,94 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://axonops.dev/contracts/operation-event.schema.json",
+  "title": "OperationEvent",
+  "description": "设备操作/传输/脚本/面板动作的统一事件。所有产生「可留痕操作」的功能都必须发这个结构；记录页按 kind 选渲染器。",
+  "type": "object",
+  "required": ["v", "kind", "ts", "session", "actor", "payload"],
+  "additionalProperties": false,
+  "properties": {
+    "v": {"const": 1},
+    "kind": {
+      "type": "string",
+      "pattern": "^(command|output|transfer|test-run|test-case|ai-proposal|ai-applied|session|plugin\\.[a-z0-9-]+\\.[a-z0-9-]+)(/[a-z0-9-]+)?$",
+      "examples": ["command/sent", "command/output", "transfer/finished", "test-run/finished", "plugin.huawei-traffic.traffic"]
+    },
+    "ts": {"type": "string", "format": "date-time"},
+    "session": {
+      "type": "object",
+      "required": ["id", "protocol"],
+      "additionalProperties": false,
+      "properties": {
+        "id": {"type": "string", "minLength": 1},
+        "protocol": {"enum": ["ssh", "telnet", "serial", "local"]},
+        "device_id": {"type": ["string", "null"]},
+        "title": {"type": "string"}
+      }
+    },
+    "actor": {
+      "type": "object",
+      "required": ["type"],
+      "additionalProperties": false,
+      "properties": {
+        "type": {"enum": ["human", "automation", "ai", "plugin"]},
+        "id": {"type": ["string", "null"]},
+        "name": {"type": ["string", "null"]}
+      }
+    },
+    "payload": {"type": "object"},
+    "meta": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "run_id": {"type": ["string", "null"]},
+        "case_id": {"type": ["string", "null"]},
+        "transfer_id": {"type": ["string", "null"]},
+        "plugin_id": {"type": ["string", "null"]},
+        "truncated": {"type": "boolean", "default": false},
+        "redacted": {"type": "boolean", "default": false}
+      }
+    }
+  },
+  "allOf": [
+    {
+      "if": {"properties": {"kind": {"pattern": "^command/"}}},
+      "then": {
+        "properties": {
+          "payload": {
+            "type": "object",
+            "required": ["text"],
+            "properties": {
+              "text": {"type": "string"},
+              "exit_code": {"type": ["integer", "null"]},
+              "duration_ms": {"type": ["integer", "null"]}
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {"properties": {"kind": {"pattern": "^transfer/"}}},
+      "then": {
+        "properties": {
+          "payload": {
+            "type": "object",
+            "required": ["direction", "path"],
+            "properties": {
+              "direction": {"enum": ["upload", "download"]},
+              "path": {"type": "string"},
+              "bytes": {"type": "integer", "minimum": 0},
+              "sha256": {"type": ["string", "null"], "pattern": "^[a-f0-9]{64}$"},
+              "status": {"enum": ["queued", "running", "paused", "finished", "failed", "cancelled"]}
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {"properties": {"kind": {"pattern": "^test-(run|case)"}}},
+      "then": {
+        "properties": {"meta": {"properties": {"run_id": {"type": "string"}}, "required": ["run_id"]}}
+      }
+    }
+  ]
+}

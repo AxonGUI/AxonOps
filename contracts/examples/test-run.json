@@ -1,0 +1,23 @@
+{
+  "v": 1,
+  "kind": "test-run/finished",
+  "ts": "2026-11-30T10:00:00+08:00",
+  "session": {
+    "id": "s-1",
+    "protocol": "ssh",
+    "device_id": "d-huawei-s5735",
+    "title": "核心交换机"
+  },
+  "actor": {
+    "type": "automation",
+    "name": "pytest"
+  },
+  "payload": {
+    "passed": 3,
+    "failed": 1,
+    "duration_s": 12.4
+  },
+  "meta": {
+    "run_id": "r-7"
+  }
+}

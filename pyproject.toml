@@ -1,6 +1,6 @@
 [project]
 name = "axonops"
-version = "0.1.0"
+dynamic = ["version"]
 description = "设备操作、过程留痕、AI 助手：一个窗口里的网络/系统工程师工作台"
 readme = "README.md"
 requires-python = ">=3.12,<3.16"
@@ -60,3 +60,6 @@ python_version = "3.12"
 [tool.pytest.ini_options]
 testpaths = ["tests", "spikes"]
 asyncio_mode = "auto"
+
+[tool.setuptools.dynamic]
+version = { attr = "axonops.__version__" }

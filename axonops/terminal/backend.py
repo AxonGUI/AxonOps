@@ -7,6 +7,7 @@ Windows 上 0x03 未必触发 CTRL_C_EVENT（CI 实测不触发），所以单�
 from __future__ import annotations
 
 import contextlib
+import importlib
 import os
 import sys
 from typing import Any
@@ -44,11 +45,12 @@ class Backend:
 
 class PosixPty(Backend):
     def __init__(self, cols: int = 100, rows: int = 30, shell: str | None = None) -> None:
-        import fcntl
-        import pty
-        import struct
-        import subprocess
-        import termios
+        # 这些模块只在 POSIX 存在；用 importlib 取，mypy 在 Windows 平台上就不会去查它们的属性
+        subprocess = importlib.import_module("subprocess")
+        pty = importlib.import_module("pty")
+        termios = importlib.import_module("termios")
+        fcntl = importlib.import_module("fcntl")
+        struct = importlib.import_module("struct")
 
         super().__init__(cols, rows)
         self._fcntl = fcntl
@@ -97,7 +99,7 @@ class WinConPty(Backend):
 
     def __init__(self, cols: int = 100, rows: int = 30) -> None:
         try:
-            import winpty  # type: ignore[import-not-found]
+            winpty = importlib.import_module("winpty")
         except ModuleNotFoundError as exc:  # pragma: no cover - 只在 Windows 触发
             raise SystemExit("Windows 需要 pywinpty：uv sync --extra winpty") from exc
         super().__init__(cols, rows)

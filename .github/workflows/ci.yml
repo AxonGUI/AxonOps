@@ -69,6 +69,12 @@ jobs:
         run: |
           npm --prefix web ci
           npm --prefix web run build
+      - name: ruff
+        run: uv run --extra dev ruff check axonops tests tools
+
+      - name: mypy --strict
+        run: uv run --extra dev mypy --strict axonops
+
       - name: pytest
         env:
           AXONOPS_STACK_DUMP: "1"

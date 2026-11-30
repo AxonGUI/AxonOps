@@ -29,6 +29,7 @@ const log = ref<string[]>([]);
 const cases = ref<CaseItem[]>([]);
 const state = ref("idle");
 const runId = ref("");
+let stagedRun = "";
 const error = ref("");
 let poll: number | undefined;
 
@@ -74,7 +75,10 @@ async function run() {
     if (status.state !== "running") {
       state.value = status.state;
       window.clearInterval(poll);
-      stageRunResult();
+      if (runId.value && stagedRun !== runId.value) {
+        stagedRun = runId.value;
+        stageRunResult();
+      }
     }
   }, 400);
 }

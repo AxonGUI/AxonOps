@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import builtins
 from typing import Any
 
 from axon import AxonController
@@ -11,7 +12,7 @@ from .registry import registry
 
 @AxonController("*", id="plugin")
 class PluginController:
-    def list(self) -> list[dict[str, Any]]:
+    def list(self) -> builtins.list[dict[str, Any]]:
         return [
             {
                 "id": view.id,
@@ -35,10 +36,10 @@ class PluginController:
     def uninstall(self, plugin_id: str) -> dict[str, Any]:
         return registry.uninstall(plugin_id)
 
-    def actions(self, plugin_id: str) -> list[str]:
+    def actions(self, plugin_id: str) -> builtins.list[str]:
         return registry.actions(plugin_id)
 
-    def call(self, plugin_id: str, action: str, args: list[Any] | None = None) -> Any:
+    def call(self, plugin_id: str, action: str, args: builtins.list[Any] | None = None) -> Any:
         try:
             return registry.call_action(plugin_id, action, args)
         except Exception as exc:  # noqa: BLE001 - 插件异常返回给界面，不冒泡

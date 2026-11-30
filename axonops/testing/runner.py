@@ -19,9 +19,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from ..connections.controller import store as conn_store
 from ..paths import state_dir
-from ..ssh.session import SshBackend
 
 Emit = Callable[[str, list[Any]], None]
 
@@ -224,17 +222,3 @@ class ScriptRunner:
 
 runner = ScriptRunner()
 
-
-def open_device(conn_id: str) -> SshBackend:
-    """脚本里 `with testkit.device("conn-id") as dev:` 用到的连接。"""
-    profile = conn_store().get(conn_id)
-    if profile is None:
-        raise KeyError(f"没有这个连接：{conn_id}")
-    return SshBackend(
-        host=profile.host,
-        port=profile.port,
-        username=profile.username,
-        password=None,
-        key_path=Path(profile.key_path) if profile.key_path else None,
-        known_hosts=profile.known_hosts,  # type: ignore[arg-type]
-    )

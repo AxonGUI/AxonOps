@@ -36,15 +36,13 @@ def device(conn_id: str) -> Iterator[SshBackend]:
     profile = conn_store().get(int(conn_id))
     if profile is None:
         raise KeyError(f"没有这个连接：{conn_id}")
-    from pathlib import Path
-
     backend = SshBackend(
-        host=profile.host,
-        port=profile.port,
-        username=profile.username,
+        host=str(profile["host"]),
+        port=int(profile["port"]),
+        username=str(profile["username"]),
         password=None,
-        key_path=Path(profile.key_path) if profile.key_path else None,
-        known_hosts=profile.known_hosts,
+        key_path=str(profile["key_path"]) if profile.get("key_path") else None,
+        known_hosts=str(profile["known_hosts"]),
     )
     try:
         yield backend

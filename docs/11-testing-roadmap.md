@@ -51,6 +51,10 @@ Windows：用 `com0com` 虚拟串口（CI 上跳过，标 `skip(platform)`，与
 | `integration` | SSH/Telnet/串口夹具 + SFTP 传输（同一矩阵） |
 | `ui` | xvfb + 真 WebEngine，跑三区交互用例（3.12 + 3.15 两端即可） |
 | `perf` | 启动/回显/吞吐/内存基准，超预算 20% 失败（守门数字见上表） |
+| `unit` | `windows-latest`（主）+ `ubuntu-22.04` | 纯 Python 单测（解析器、路径、编码、schema） |
+| `integration` | **`windows-latest`（主）** | 真实 SSH/SFTP（进程内 asyncssh 服务端）、ConPTY 本地终端、传输、pytest 运行器 |
+| `ui` | **`windows-latest`** | 真窗口：三区渲染、`isVisible`/`isExposed`、点击流 |
+| `ui` 冒烟 | `macos-latest`、`ubuntu-22.04` | 只验"能开窗、能渲染、能关" |
 | `build` | PyInstaller 三平台冒烟（win/mac/linux，只验证能起窗口） |
 | `licenses` | 第三方许可证清单与 LGPL 动态链接检查 |
 

@@ -111,9 +111,11 @@ axonops-backup-2026-11-30.zip
 
 ## 平台差异
 
-| 项 | Windows | macOS | Linux |
+优先级：**Windows 首发主测**，macOS / Linux 可用。实现细节见 [15 Windows 优先](15-windows.md)。
+
+| 项 | Windows（一等公民） | macOS | Linux |
 | --- | --- | --- | --- |
-| 本地终端 | ConPTY（`pywinpty`） | `pty` | `pty` |
+| 本地终端 | **ConPTY（`pywinpty`），必需** | `pty` | `pty` |
 | 串口名 | `COM3` | `/dev/tty.usbserial-*` | `/dev/ttyUSB0` |
 | 钥匙串 | Windows Credential Manager | Keychain | Secret Service（GNOME Keyring / KWallet），无则退回加密文件 + 主密码 |
 | 抓包 | Npcap | BPF 权限（`/dev/bpf*`） | `CAP_NET_RAW` 或 root |

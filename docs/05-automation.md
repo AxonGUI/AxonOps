@@ -8,6 +8,14 @@
 2. 让参数能从界面表单传进去；
 3. 让运行结果（结构化）回来进记录页。
 
+## 第一片实现（M4）
+
+- 脚本目录：`<状态目录>/scripts/*.py`，工作台「脚本」页列出并可直接编辑；
+- 运行：子进程 `python -m pytest <脚本> --capture=tee-sys --json-report`，参数走 `AXONOPS_PARAMS`（JSON）；
+- `axonops.testkit`：`params()` 取参数、`device(conn_id)` 是上下文管理器（自动关连接）；
+- 结果：`state ∈ running|done|failed|cancelled|error`、逐用例 `nodeid/outcome/duration/message`、`cancel()` 杀进程树（Windows 用 `taskkill /T /F`）；
+- 示例：`examples/scripts/health.py`。
+
 ## 界面上放在哪（窗口一，不是记录页）
 
 自动化是「可执行的文档」，编辑体验得像 IDE；记录页负责编排证据，不负责写代码。所以：

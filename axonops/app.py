@@ -60,6 +60,7 @@ _view: Any = None
 
 def create_app(*, show: bool = True, size: tuple[int, int] = (1280, 800)) -> AxonGUI:
     """建窗口、挂控制器、起静态服务。控制器必须在建窗口前 import（装饰器注册）。"""
+    import axonops.ai.controller
     import axonops.connections.controller
     import axonops.plugins.controller
     import axonops.record.controller

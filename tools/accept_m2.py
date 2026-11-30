@@ -284,6 +284,22 @@ def check_scripts(app: Any, view: Any) -> Check:
         return Check("脚本能带参数运行并看到输出", False, f"{exc!r}")
 
 
+def check_ai(app: Any, view: Any) -> Check:
+    """AI 默认关；打开 scripted 后能对话，回复落进消息列表。"""
+    try:
+        _wait(app, view, "typeof window.__aiEnabled === 'function'", 10.0)
+        before = bool(_js(app, view, "window.__aiEnabled()"))
+        _js_raw(app, view, "void window.__aiToggle(true)", 3.0)
+        _wait(app, view, "window.__aiEnabled() === true", 10.0)
+        _js_raw(app, view, "void window.__aiSend('ping-ai')", 5.0)
+        _wait(app, view, "window.__aiMessages().some((m) => m.role === 'assistant')", 15.0)
+        messages = _js(app, view, "JSON.stringify(window.__aiMessages())") or "[]"
+        ok = (not before) and "（scripted）收到：ping-ai" in str(messages)
+        return Check("AI 默认关，打开后能对话", ok, f"before={before} messages={str(messages)[:120]}")
+    except Exception as exc:  # noqa: BLE001
+        return Check("AI 默认关，打开后能对话", False, f"{exc!r}")
+
+
 def check_delete(app: Any, view: Any) -> Check:
     try:
         created = _call(app, view, "doc", "create", ["M2 待删"])
@@ -323,6 +339,7 @@ def main() -> int:
         check_plugin(app, view),
         check_plugin_install(app, view),
         check_scripts(app, view),
+        check_ai(app, view),
         check_delete(app, view),
     ]
     view.close()

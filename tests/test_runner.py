@@ -24,7 +24,7 @@ def _wait(runner: ScriptRunner, run_id: str, timeout: float = 90.0) -> dict:
     deadline = time.time() + timeout
     while time.time() < deadline:
         status = runner.status(run_id)
-        if status["state"] != "running":
+        if status["state"] not in ("running", "queued"):
             return status
         time.sleep(0.2)
     raise AssertionError(f"脚本超时没结束：{runner.status(run_id)}")

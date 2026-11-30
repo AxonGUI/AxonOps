@@ -65,14 +65,20 @@ async function run() {
     return;
   }
   runId.value = String((started as { run_id?: string }).run_id || "");
-  state.value = "running";
+  const position = Number((started as { position?: number }).position || 1);
+  if (position > 1) {
+    state.value = "queued";
+    log.value = [`[排队] 第 ${position} 位：前一条跑完才开始（同一时刻只跑一个，免得两条用例抢设备）`];
+  } else {
+    state.value = "running";
+  }
   window.clearInterval(poll);
   poll = window.setInterval(async () => {
     const status = (await call("testing", "status", [runId.value])) as Status | { ok: false };
     if (!status || !("run_id" in status)) return;
     log.value = status.lines;
     cases.value = status.cases;
-    if (status.state !== "running") {
+    if (status.state !== "running" && status.state !== "queued") {
       state.value = status.state;
       window.clearInterval(poll);
       if (runId.value && stagedRun !== runId.value) {

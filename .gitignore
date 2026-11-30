@@ -14,3 +14,6 @@ spikes/spike_terminal/web/axon.bundle.js
 *.egg-info/
 axonops.egg-info/
 spike-terminal.json
+build/
+dist/
+*.spec

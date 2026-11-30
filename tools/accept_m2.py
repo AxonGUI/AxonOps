@@ -181,9 +181,17 @@ def check_plugin(app: Any, view: Any) -> Check:
             time.sleep(0.2)
         seen = "demo" in ids
         _js_raw(app, view, "window.__pluginToggle('demo')", 3.0)
-        time.sleep(0.6)
-        state = _call(app, view, "plugin", "list", [])
-        disabled = any(item.get("id") == "demo" and item.get("enabled") is False for item in state or [])
+        # 轮询而不是 sleep：Windows 上 0.6s 内 set_enabled 有时还没落盘（CI 实测 TODO）
+        deadline = time.time() + 15
+        disabled = False
+        while time.time() < deadline:
+            state = _call(app, view, "plugin", "list", [])
+            disabled = any(
+                item.get("id") == "demo" and item.get("enabled") is False for item in state or []
+            )
+            if disabled:
+                break
+            time.sleep(0.2)
         _call(app, view, "plugin", "set_enabled", ["demo", True])
         import shutil
 

@@ -110,6 +110,13 @@ def main() -> int:
         )
         if not reply:
             raise RuntimeError("界面上没看到 scripted 回复")
+        # 流式：中途必须真的分多片到达（不是一次性贴上）
+        got_chunks = _wait(app, view, "(window.__aiChunks || 0) >= 2", 15.0)
+        if not got_chunks:
+            raise RuntimeError(f"没有接收流式分片：{_js(app, view, 'window.__aiChunks || 0', 2.0)!r}")
+        gone = _wait(app, view, f"!{PANE}.querySelector('[data-testid=ai-streaming]')", 10.0)
+        if not gone:
+            raise RuntimeError("回复结束后流式气泡还在（会和最终消息重复显示）")
 
         # 4) 危险动作：提议 → 挂起在界面上 → 拒绝 → 审计有记录
         _call(app, view, "ai", "set_tool", ["conn.open", True])
@@ -130,7 +137,7 @@ def main() -> int:
         if left:
             raise RuntimeError(f"拒绝之后还有挂起项：{left}")
         ok = True
-        detail = "默认关被拒→界面打开→收到 scripted 回复→危险动作挂起→拒绝→挂起清空"
+        detail = "默认关被拒→界面打开→流式分片到达→回复落定→危险动作挂起→拒绝→挂起清空"
     except Exception as exc:  # noqa: BLE001 - 验收脚本要把原因打出来
         detail = f"{exc!r}"
     finally:

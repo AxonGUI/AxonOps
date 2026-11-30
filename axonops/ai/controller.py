@@ -8,9 +8,16 @@ import sqlite3
 import time
 from typing import Any, cast
 
-from axon import AxonController
+from axon import AxonController, AxonEvent
 
-from axonops.ai.providers import OpenAICompatibleProvider, Provider, ProviderError, ScriptedProvider
+from axonops.ai.providers import (
+    Completion,
+    OpenAICompatibleProvider,
+    Provider,
+    ProviderError,
+    ScriptedProvider,
+    StreamEnd,
+)
 from axonops.paths import state_dir
 
 _SCHEMA = """
@@ -33,6 +40,13 @@ CREATE TABLE IF NOT EXISTS ai_pending (
   args TEXT NOT NULL, created REAL NOT NULL, status TEXT NOT NULL DEFAULT 'pending'
 );
 """
+
+
+def _web_name() -> str:
+    """当前窗口名：事件要发给「发起这次对话的那一页」，不是全局广播。"""
+    from ..terminal.runtime import web_name
+
+    return web_name()
 
 
 def _db() -> sqlite3.Connection:
@@ -256,8 +270,21 @@ class AIController:
             history = _history(conn, cid)
         from axonops.ai.tools import TOOLS, tool_schemas
 
+        # 流式：边收边把增量推给页面（`ai:chunk`），最后以 `StreamEnd` 的整段为准落库。
+        # 没有 stream 实现的自定义 Provider 退回一次性 complete，行为不变。
+        completion = Completion(text="")
+        streamer = getattr(chosen, "stream", None)
         try:
-            completion = chosen.complete(history, tools=tool_schemas())
+            if callable(streamer):
+                for item in streamer(history, tool_schemas()):
+                    if isinstance(item, StreamEnd):
+                        completion = item.completion
+                    elif isinstance(item, str) and item:
+                        AxonEvent.dispatch_js_event(
+                            _web_name(), "ai:chunk", [{"conversation_id": cid, "text": item}]
+                        )
+            else:
+                completion = chosen.complete(history, tools=tool_schemas())
         except ProviderError as exc:
             return {"ok": False, "error": str(exc)}
         # 模型请求的工具调用一律走 propose：白工具立即执行、红工具挂起等确认，

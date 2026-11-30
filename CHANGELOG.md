@@ -1,0 +1,35 @@
+# 变更记录
+
+格式参照 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号用语义化版本。
+
+## [Unreleased]
+
+## [0.1.1] - 2026-11-30
+
+首个三平台发布的版本。
+
+### 新增
+
+- 三区工作台（设备 / 终端+记录 / AI）与独立 AI 聊天浮窗（`Ctrl+Alt+A`，置顶）；
+- 本地终端：Unix PTY 与 Windows ConPTY，16 ms 合帧、32 KB/帧、2 MB 环形缓冲；
+- SSH：密码 / 密钥 / agent 认证，`known_hosts` 三档（strict / accept-new / off），钥匙串存密码；
+- SFTP：256 KB 分块、断点续传、进度事件、进程内传输列表（可读回）；
+- 记录页：文件树、TipTap 富文本、1.2 s 自动保存、`Ctrl+S`、FTS5 全文检索、写前日志恢复、四种块类型；
+- 传送插件：终端「＋记录这段」→ 暂存区 → 记录页按类型插入；
+- 自动化：`pytest` 子进程运行器（参数经 `AXONOPS_PARAMS`、`--capture=tee-sys`、json-report）、串行队列、结果入记录；
+- 插件：`plugin.json` 校验、权限声明、安装/卸载、动作按钮；
+- AI：Provider 抽象（OpenAI 兼容 + 脚本模拟）、默认关闭、按工具开关、危险操作确认门、`ai_audit` 审计表、模型工具调用走同一个确认门。
+
+### 打包
+
+- Windows x64：`AxonOps-windows-x64.zip`（229.2 MB）
+- macOS arm64：`AxonOps-macos-arm64.tar.gz`（187.2 MB）
+- Linux x64：`AxonOps-linux-x64.tar.gz`（237.8 MB）
+- 产物**未签名**（Windows SmartScreen / macOS Gatekeeper 会提示，见 README）。
+
+### 已知限制
+
+- 跳板链、Telnet、串口尚未实现；
+- xterm 的搜索、GBK 解码未做（当前按 UTF-8）；
+- 传输只有上传/下载接口，没有双栏文件管理器；
+- 运行中心仅在脚本页内可见，没有独立抽屉。

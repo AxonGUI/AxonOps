@@ -7,7 +7,18 @@
 
 用 [Axon](https://github.com/AxonGUI/Axon) 搭：Python 后端（真正跑 SSH/SFTP/pytest）+ Web 前端（xterm.js / TipTap）。
 
-> 状态：**设计阶段**。本仓当前只有设计文档，没有实现。文档即契约——实现按 [11 测试与路线图](docs/11-testing-roadmap.md) 的里程碑推进。
+> 状态：**可运行，v0.1.1**（三平台产物已发布）。M0–M6 主干已实现：
+> 三区工作台、本地终端（ConPTY / PTY）、SSH/SFTP（密码/密钥/agent、断点续传、钥匙串）、
+> 记录页（TipTap + FTS5 检索 + 写前日志恢复）、`pytest` 自动化（子进程 + 串行队列 + 用例结果入记录）、
+> 插件（清单校验 + 权限 + 安装/卸载 + 动作按钮）、AI（默认关、工具确认门、审计）、打包发布。
+>
+> 未做：签名与公证（产物未签名）、跳板链、Telnet/串口、xterm 搜索与 GBK 解码、版本 diff、运行中心抽屉。
+> 完整清单见 [11 测试与路线图](docs/11-testing-roadmap.md)。
+
+**安装**：本机 `uv pip install -e .` 后 `python -m axonops`；或从
+[Releases](https://github.com/AxonGUI/AxonOps/releases) 下载对应平台包。产物**未签名**：
+Windows 会弹 SmartScreen（「更多信息 → 仍要运行」），macOS 首次需
+`xattr -dr com.apple.quarantine AxonOps.app`（Linux 无需处理）。
 
 **平台优先级：Windows 优先。** 主战场是 Windows 10 1809+ / 11（网络工程师与现场交付的机器绝大多数是它），
 所以 Windows 的行为就是"标准行为"：本地终端走 ConPTY、编码默认兼容 GBK、路径/进程/权限按 Windows 语义处理。

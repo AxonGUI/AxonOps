@@ -88,13 +88,33 @@ AI 不是第二套实现：它调用的是同一批 Python 能力，只是入口
 
 - **一个进程**；主窗口承载三个区域（可撕出独立窗口，用 `AxonCross` 同步状态）；
   另可开**一个聊天浮窗**（第二个顶层窗口，无边框 + `WindowStaysOnTopHint`）。
-- 理由：每个窗口一个 renderer，两窗口实测常驻 ~700 MB 量级；所以布局默认不拆，只给
+- 理由：每个窗口一个 renderer（Chromium 的固定成本）；实测见下表，所以布局默认不拆，只给
   「必须浮在其它应用上面」的聊天开第二个窗口。三窗以上不做。
 
 | 窗口 | 数量 | 框架 | 关键点 |
 | --- | --- | --- | --- |
 | 主窗口（①②③ 三区） | 1 | `AxonGUI` | 区域可撕出独立窗口；关窗即退出 |
 | 聊天浮窗（④） | 0..1 | `AxonShellWindow` | 无边框、置顶、可折叠、热键呼出、几何记忆；**仅聊天界面** |
+
+#### 实测内存（本机，xcb + Xvfb，空白页，进程树 VmRSS 求和）
+
+| 场景 | 总计 | 第二窗增量 |
+| --- | --- | --- |
+| 单窗口 | 450 MB | — |
+| 双窗口（默认） | 552 MB | **+102 MB** |
+| 双窗口 + `--process-per-site` | 472 MB | **+17 MB** |
+| 置顶（`WindowStaysOnTopHint`） | 554 MB | 0（只是窗口 flag） |
+
+- 结论一：**置顶不花钱**，它只是窗口标志位，不新增进程。
+- 结论二：浮窗的真实成本是「第二个 renderer」，默认约 100 MB；同源两窗开
+  `QTWEBENGINE_CHROMIUM_FLAGS=--process-per-site` 可共享 renderer，增量降到约 17 MB。
+- 取舍：共享 renderer 后两个窗口**同生共死**——一个页面崩溃两个都白。我们已经有的崩溃恢复
+  （5.8.0：`renderProcessCrashed` 事件 + 自动重载 + 在飞调用 reject 成 `AxonChannelLostError`）
+  正好覆盖这种情况，所以 AxonOps **默认开 `--process-per-site`**，并在设置里留开关
+  `performance.shared_renderer`（默认 true）。
+- 页面自身的成本（xterm 的滚动缓冲、TipTap 文档、CodeMirror）是另一笔账，按窗口各自算；
+  共享 renderer 时这笔也是各算各的（同进程内的多个 tab）。
+
 
 - 两个窗口共享**同一份 Python 会话状态**：AI 会话由 Python 侧 `ConversationStore` 持有，
   两边只订阅渲染；在任一边发消息都走同一个 `AiController.chat()`，天然不会分叉。

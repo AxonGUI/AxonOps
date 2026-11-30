@@ -129,7 +129,7 @@ Windows：用 `com0com` 虚拟串口（CI 上跳过，标 `skip(platform)`，与
 
 还差：
 
-- 块模型（command/output/transfer/…）+ 按块类型选不同组件（现在一律代码块）；
+- ~~块模型~~（已落第一版：`web/src/axonBlock.ts`，`pre[data-kind]` 四种 kind，左色条区分；插件注册渲染器仍未做）；
 - 拖拽排序、模糊搜索、全文搜索（FTS5）、版本 diff、写前日志恢复。
 
 ### M3 插件体系（2 周）

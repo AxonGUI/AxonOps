@@ -108,8 +108,13 @@ def check_staging(app: Any, view: Any) -> Check:
                 break
             time.sleep(0.2)
         _call(app, view, "doc", "delete", [doc_id])
-        ok = staged == 1 and left == 0 and "Gi0/1 is up" in html
-        return Check("暂存片段能传送到记录", ok, f"staged={staged} left={left} html={html[:60]!r}")
+        typed = 'data-kind="output"' in html
+        ok = staged == 1 and left == 0 and "Gi0/1 is up" in html and typed
+        return Check(
+            "暂存片段传送到记录（带 block kind）",
+            ok,
+            f"staged={staged} left={left} typed={typed} html={html[:60]!r}",
+        )
     except Exception as exc:  # noqa: BLE001
         return Check("暂存片段能传送到记录", False, f"{exc!r}")
 
@@ -139,6 +144,54 @@ def check_search(app: Any, view: Any) -> Check:
         return Check("记录能按正文搜索", ok, detail)
     except Exception as exc:  # noqa: BLE001
         return Check("记录能按正文搜索", False, f"{exc!r}")
+
+
+def check_plugin(app: Any, view: Any) -> Check:
+    """插件：往状态目录放一个清单，列表里能看见，并且能停用。"""
+    try:
+        import json
+        import os
+        from pathlib import Path
+
+        home = Path(os.environ.get("AXONOPS_HOME", ""))
+        folder = home / "plugins" / "demo"
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / "plugin.json").write_text(
+            json.dumps(
+                {
+                    "id": "demo",
+                    "name": "演示插件",
+                    "version": "1.0.0",
+                    "api": "1",
+                    "description": "验收用",
+                    "contributes": {"commands": [{"id": "hi", "title": "打招呼"}]},
+                }
+            ),
+            encoding="utf-8",
+        )
+        switch_to_record(app, view)
+        _wait(app, view, "typeof window.__pluginRefresh === 'function'", 10.0)
+        _js_raw(app, view, "void window.__pluginRefresh()", 3.0)
+        deadline = time.time() + 10
+        ids: list[str] = []
+        while time.time() < deadline:
+            ids = _js(app, view, "window.__pluginIds()") or []
+            if "demo" in ids:
+                break
+            time.sleep(0.2)
+        seen = "demo" in ids
+        _js_raw(app, view, "window.__pluginToggle('demo')", 3.0)
+        time.sleep(0.6)
+        state = _call(app, view, "plugin", "list", [])
+        disabled = any(item.get("id") == "demo" and item.get("enabled") is False for item in state or [])
+        _call(app, view, "plugin", "set_enabled", ["demo", True])
+        import shutil
+
+        shutil.rmtree(folder, ignore_errors=True)
+        ok = seen and disabled
+        return Check("插件清单能被发现并可停用", ok, f"seen={seen} disabled={disabled}")
+    except Exception as exc:  # noqa: BLE001
+        return Check("插件清单能被发现并可停用", False, f"{exc!r}")
 
 
 def check_delete(app: Any, view: Any) -> Check:
@@ -177,6 +230,7 @@ def main() -> int:
         check_edit_and_save(app, view),
         check_staging(app, view),
         check_search(app, view),
+        check_plugin(app, view),
         check_delete(app, view),
     ]
     view.close()

@@ -1,0 +1,39 @@
+"""插件面板的后端入口。"""
+
+from __future__ import annotations
+
+from typing import Any
+
+from axon import AxonController
+
+from .registry import registry
+
+
+@AxonController("*", id="plugin")
+class PluginController:
+    def list(self) -> list[dict[str, Any]]:
+        return [
+            {
+                "id": view.id,
+                "name": view.name,
+                "version": view.version,
+                "description": view.description,
+                "enabled": view.enabled,
+                "error": view.error,
+                "contributes": view.contributes,
+                "permissions": list(view.permissions),
+            }
+            for view in registry.views()
+        ]
+
+    def set_enabled(self, plugin_id: str, enabled: bool) -> dict[str, Any]:
+        return registry.set_enabled(plugin_id, enabled)
+
+    def actions(self, plugin_id: str) -> list[str]:
+        return registry.actions(plugin_id)
+
+    def call(self, plugin_id: str, action: str, args: list[Any] | None = None) -> Any:
+        try:
+            return registry.call_action(plugin_id, action, args)
+        except Exception as exc:  # noqa: BLE001 - 插件异常返回给界面，不冒泡
+            return {"ok": False, "error": f"{type(exc).__name__}: {exc}"}

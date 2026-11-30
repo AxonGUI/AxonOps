@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { onMounted, ref } from "vue";
-import { call, hasBackend } from "../axon";
+import { onMounted, onUnmounted, ref } from "vue";
+import { call, hasBackend, on } from "../axon";
 
 defineProps<{ active: string }>();
 const emit = defineEmits<{ (e: "connect", payload: { session: string; connId: number; name: string }): void }>();
@@ -15,7 +15,18 @@ interface Profile {
   known_hosts: string;
 }
 
+interface TransferItem {
+  id: string;
+  name: string;
+  direction: string;
+  total: number;
+  done: number;
+  state: string;
+  error: string;
+}
+
 const profiles = ref<Profile[]>([]);
+const transfers = ref<TransferItem[]>([]);
 const error = ref("");
 const formOpen = ref(false);
 const form = ref({ name: "", host: "", port: 22, username: "", auth: "agent", known_hosts: "strict", password: "" });
@@ -23,7 +34,21 @@ const form = ref({ name: "", host: "", port: 22, username: "", auth: "agent", kn
 async function refresh() {
   if (!hasBackend()) return;
   profiles.value = (await call<Profile[]>("conn", "list")) ?? [];
+  transfers.value = (await call<TransferItem[]>("transfer", "list")) ?? [];
 }
+
+let unsubscribe: (() => void) | null = null;
+
+onMounted(() => {
+  // 传输进度是"瞬时事件"，列表才是能重新读回来的账；两者都接上
+  unsubscribe = on("transfer:progress", () => {
+    void call<TransferItem[]>("transfer", "list").then((items) => {
+      transfers.value = items ?? [];
+    });
+  });
+});
+
+onUnmounted(() => unsubscribe?.());
 
 async function save() {
   error.value = "";
@@ -82,6 +107,15 @@ defineExpose({ refresh });
       <button type="submit">保存</button>
     </form>
 
+    <section class="transfers" v-if="transfers.length" data-region="transfers">
+      <div class="trow" v-for="t in transfers" :key="t.id" :class="t.state">
+        <span class="tname">{{ t.name }}</span>
+        <span class="tstate">
+          {{ t.state === "done" ? "完成" : t.state === "failed" ? "失败" : Math.round((t.done / Math.max(t.total, 1)) * 100) + "%" }}
+        </span>
+      </div>
+    </section>
+
     <ul class="list">
       <li :class="{ on: active === 'local' }" @click="emit('connect', { session: 'local', connId: 0, name: '本机' })">
         <span class="name">本机</span>
@@ -119,4 +153,8 @@ defineExpose({ refresh });
 .row { display: flex; gap: 6px; }
 .row > * { flex: 1; }
 .err { color: #f2777a; font-size: 11px; margin: 0; }
+.transfers { border-top: 1px solid #333; margin-top: 8px; padding-top: 6px; }
+.transfers .trow { display: flex; justify-content: space-between; font-size: 12px; padding: 2px 8px; color: var(--dim, #9aa); }
+.transfers .trow.done { color: var(--ok, #4c9); }
+.transfers .trow.failed { color: var(--err, #e66); }
 </style>

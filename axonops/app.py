@@ -77,7 +77,8 @@ def create_app(*, show: bool = True, size: tuple[int, int] = (1280, 800)) -> Axo
     import axonops.plugins.controller
     import axonops.record.controller
     import axonops.terminal.controller
-    import axonops.testing.controller  # noqa: F401 - 注册 testing 控制器
+    import axonops.testing.controller
+    import axonops.transfer_controller  # noqa: F401 - 注册 transfer 控制器
 
     httpd, url = serve_static(web_root())
     view = AxonGUI(WEB, url, {"crash_recovery": "reload"})

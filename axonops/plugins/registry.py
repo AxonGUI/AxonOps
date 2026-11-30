@@ -245,7 +245,14 @@ class PluginRegistry:
         return {"ok": True}
 
     def actions(self, plugin_id: str) -> list[str]:
+        """列出插件注册的动作。
+
+        必须先激活再读——否则界面第一次打开时拿到的永远是空列表，
+        按钮要等「碰巧调用过一次」才出现。
+        """
         self.scan()
+        if plugin_id not in self._hosts:
+            self._activate(plugin_id)
         host = self._hosts.get(plugin_id)
         return sorted(host.actions) if host else []
 

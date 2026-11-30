@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import os
 from typing import Any
 
 from axon import AxonController
@@ -12,7 +13,8 @@ from axon import AxonController
 from .. import secrets
 from ..ssh.session import SshBackend
 from ..ssh.sftp import SshSftp
-from ..terminal.runtime import service
+from ..terminal.runtime import service, web_name
+from ..transfers import transfers
 from .store import ConnectionStore
 
 _store: ConnectionStore | None = None
@@ -92,6 +94,7 @@ class ConnectionController:
         if profile is None:
             return {"ok": False, "error": f"连接 {conn_id} 不存在"}
         backend: SshBackend | None = None
+        item = transfers().start(str(local).replace("\\", "/").rsplit("/", 1)[-1], "upload", 0)
         try:
             backend = SshBackend(
                 host=str(profile["host"]),
@@ -102,25 +105,29 @@ class ConnectionController:
                 known_hosts=str(profile["known_hosts"] or "strict"),
             )
             sftp = SshSftp(backend)
+            item.total = int(os.path.getsize(local))
             result = sftp.upload(
                 local,
                 remote,
-                progress=lambda done, total: self._progress(session, done, total),
+                progress=lambda done, total: self._progress(session, done, total, item),
             )
             sftp.close()
+            transfers().finish(item)
             return {"ok": True, **result}
         except Exception as exc:  # noqa: BLE001
+            transfers().finish(item, error=f"{type(exc).__name__}: {exc}")
             return {"ok": False, "error": f"{type(exc).__name__}: {exc}"}
         finally:
             if backend is not None:
                 backend.close()
 
-    def _progress(self, session: str, done: int, total: int) -> None:
+    def _progress(self, session: str, done: int, total: int, item: Any = None) -> None:
+        if item is not None:
+            transfers().progress(item, done)
         if not session:
             return
         from axon import AxonEvent
 
-        from ..terminal.runtime import web_name
 
         AxonEvent.dispatch_js_event(
             web_name(), "transfer:progress", [session, done, total]

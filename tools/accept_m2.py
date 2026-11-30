@@ -240,6 +240,58 @@ def check_plugin_install(app: Any, view: Any) -> Check:
         return Check("插件能从 zip 安装并卸载", False, f"{exc!r}")
 
 
+def check_plugin_actions(app: Any, view: Any) -> Check:
+    """插件动作：装一个真插件，界面上出现它的按钮，点下去能拿回结果。"""
+    try:
+        import json
+        import os
+        import shutil
+        from pathlib import Path
+
+        home = Path(os.environ.get("AXONOPS_HOME", ""))
+        folder = home / "plugins" / "hello"
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / "plugin.json").write_text(
+            json.dumps(
+                {
+                    "id": "hello",
+                    "name": "示例插件",
+                    "version": "1.0.0",
+                    "api": "1",
+                    "entry": {"python": "plugin.py"},
+                    "permissions": ["record.emit"],
+                    "contributes": {"commands": [{"id": "hello.greet", "title": "打个招呼"}]},
+                }
+            ),
+            encoding="utf-8",
+        )
+        shutil.copy(Path("examples/plugins/hello/plugin.py"), folder / "plugin.py")
+        switch_to_record(app, view)
+        _js_raw(app, view, "void window.__pluginRefresh()", 3.0)
+        deadline = time.time() + 20
+        listed: list[str] = []
+        while time.time() < deadline:
+            listed = _js(app, view, "window.__pluginActions('hello')") or []
+            if listed:
+                break
+            _js_raw(app, view, "void window.__pluginRefresh()", 2.0)
+            time.sleep(0.2)
+        _js_raw(app, view, "void window.__pluginCall('hello','hello.greet')", 3.0)
+        deadline = time.time() + 15
+        text = ""
+        while time.time() < deadline:
+            text = str(_js(app, view, "document.querySelector('[data-testid=plugin-action-result]')?.textContent || ''"))
+            if text:
+                break
+            time.sleep(0.2)
+        shutil.rmtree(folder, ignore_errors=True)
+        _js_raw(app, view, "void window.__pluginRefresh()", 2.0)
+        ok = bool(listed) and "hello" in text
+        return Check("插件动作出现在界面并返回结果", ok, f"actions={listed} text={text[:30]}")
+    except Exception as exc:  # noqa: BLE001
+        return Check("插件动作出现在界面并返回结果", False, f"{exc!r}")
+
+
 def check_scripts(app: Any, view: Any) -> Check:
     """自动化：选脚本 → 带参数运行 → 用例通过、日志里能看到输出。"""
     try:
@@ -402,6 +454,7 @@ def main() -> int:
         check_search(app, view),
         check_plugin(app, view),
         check_plugin_install(app, view),
+        check_plugin_actions(app, view),
         check_scripts(app, view),
         check_ai(app, view),
         check_ai_tools(app, view),

@@ -83,6 +83,12 @@ jobs:
           AXONOPS_HOME: ${{ runner.temp }}/axonops-m1
         shell: bash
         run: uv run python tools/accept_m1.py
+      - name: M2 验收（记录页：文件树 + 编辑器 + 保存/重开）
+        env:
+          QTWEBENGINE_DISABLE_SANDBOX: "1"
+          AXONOPS_HOME: ${{ runner.temp }}/axonops-m2
+        shell: bash
+        run: uv run python tools/accept_m2.py
 
   # 终端探针：PTY/ConPTY → Axon 通道 → 页面（Linux 用 pty，Windows 用 ConPTY/winpty）
   spike-terminal:

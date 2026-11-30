@@ -41,6 +41,8 @@ class Document:
     id: str = field(default_factory=lambda: uuid.uuid4().hex[:12])
     title: str = "未命名记录"
     blocks: list[Block] = field(default_factory=list)
+    # M2 起富文本以整篇 HTML 存（TipTap 的模型）；blocks 保留给 M0 的纯文本与迁移
+    html: str = ""
     created: str = field(default_factory=lambda: datetime.now(UTC).isoformat(timespec="seconds"))
     updated: str = field(default_factory=lambda: datetime.now(UTC).isoformat(timespec="seconds"))
 
@@ -52,6 +54,7 @@ class Document:
             "created": self.created,
             "updated": self.updated,
             "blocks": [block.to_json() for block in self.blocks],
+            "html": self.html,
         }
 
     @classmethod
@@ -63,6 +66,7 @@ class Document:
             id=str(data.get("id") or uuid.uuid4().hex[:12]),
             title=str(data.get("title") or "未命名记录"),
             blocks=[Block.from_json(item) for item in data.get("blocks") or []],
+            html=str(data.get("html") or ""),
             created=str(data.get("created") or ""),
             updated=str(data.get("updated") or ""),
         )
@@ -99,3 +103,37 @@ def load(path: Path) -> Document:
 
 def new(title: str = "未命名记录") -> Document:
     return Document(title=title)
+
+
+def records_dir() -> Path:
+    """所有 `.mdoc` 放一处：`AXONOPS_HOME/records`（测试可整体替换）。"""
+    from ..paths import state_dir
+
+    path = state_dir() / "records"
+    path.mkdir(parents=True, exist_ok=True)
+    return path
+
+
+def path_for(doc_id: str) -> Path:
+    # doc_id 只允许十六进制与短横，防止 ../ 这类越界
+    if not doc_id or any(ch not in "0123456789abcdef-" for ch in doc_id):
+        raise ValueError(f"非法文档 id：{doc_id!r}")
+    return records_dir() / f"{doc_id}.mdoc"
+
+
+def listing() -> list[dict[str, Any]]:
+    items: list[dict[str, Any]] = []
+    for path in sorted(records_dir().glob("*.mdoc"), key=lambda p: p.stat().st_mtime, reverse=True):
+        try:
+            doc = load(path)
+        except (OSError, ValueError, json.JSONDecodeError):
+            continue  # 坏文件不让整个列表挂掉
+        items.append(
+            {
+                "id": doc.id,
+                "title": doc.title,
+                "updated": doc.updated,
+                "path": str(path),
+            }
+        )
+    return items

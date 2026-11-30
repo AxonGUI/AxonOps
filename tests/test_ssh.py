@@ -117,6 +117,7 @@ def test_echo_roundtrip(device: _DeviceServer, tmp_path: Path) -> None:
         password=PASSWORD,
         known_hosts="off",
     )
+    backend.start_shell()
     try:
         _read_until(backend, b"ready")
         backend.write(b"display version\n")
@@ -129,6 +130,7 @@ def test_resize_does_not_raise(device: _DeviceServer) -> None:
     backend = SshBackend(
         "127.0.0.1", device.port, username="ops", password=PASSWORD, known_hosts="off"
     )
+    backend.start_shell()
     try:
         backend.write(b"x\n")
         _read_until(backend, b"x")

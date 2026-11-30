@@ -82,6 +82,7 @@ class SshBackend(Backend):
         self._conn: asyncssh.SSHClientConnection | None = None
         self._proc: asyncssh.SSHClientProcess[bytes] | None = None
         self._pump_task: asyncio.Task[None] | None = None
+        self._shell_started = False
         future = asyncio.run_coroutine_threadsafe(self._connect(), self._loop)
         future.result(timeout=connect_timeout + 5.0)
 
@@ -118,13 +119,25 @@ class SshBackend(Backend):
                     self.known_hosts_file, _host_entry(self.host, self.port), pending
                 )
                 self._conn = await asyncssh.connect(self.host, **kwargs)
-        self._proc = await self._conn.create_process(
+        self.pid = None
+
+    async def _open_shell(self) -> None:
+        """开 shell 通道并起读协程。传输（SFTP）不需要通道，所以按需调用。"""
+        if self._shell_started:
+            return
+        conn = self._conn
+        if conn is None:
+            raise OSError("SSH 未连接")
+        self._proc = await conn.create_process(
             term_type="xterm-256color",
             term_size=(self.cols, self.rows),
             encoding=None,
         )
-        self.pid = None
+        self._shell_started = True
         self._pump_task = asyncio.get_running_loop().create_task(self._pump())
+
+    def start_shell(self) -> None:
+        asyncio.run_coroutine_threadsafe(self._open_shell(), self._loop).result(timeout=30.0)
 
     async def _pump(self) -> None:
         proc = self._proc
@@ -139,6 +152,14 @@ class SshBackend(Backend):
                 self._queue.put(chunk)
         except (asyncio.CancelledError, asyncssh.Error, OSError):
             self._queue.put(_EOF)
+
+    @property
+    def loop(self) -> asyncio.AbstractEventLoop:
+        return self._loop
+
+    @property
+    def conn(self) -> asyncssh.SSHClientConnection | None:
+        return self._conn
 
     # ---- Backend 接口 ----
     def read(self, size: int = 65536) -> bytes:

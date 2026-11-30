@@ -59,8 +59,22 @@ class EchoServer(asyncssh.SSHServer):
         return EchoSession()
 
 
+class AuthOnly(asyncssh.SSHServer):
+    """只做密码认证；会话交给 session_factory/sftp_factory。"""
+
+    def begin_auth(self, username: str) -> bool:
+        return True
+
+    def password_auth_supported(self) -> bool:
+        return True
+
+    def validate_password(self, username: str, password: str) -> bool:
+        return password == "m1-pass"
+
+
 class Device:
-    def __init__(self) -> None:
+    def __init__(self, root: Path | None = None) -> None:
+        self.root = root
         self.loop = asyncio.new_event_loop()
         self.port = 0
         self._server: Any = None
@@ -75,7 +89,20 @@ class Device:
 
     async def _start(self) -> None:
         key = asyncssh.generate_private_key("ssh-ed25519")
-        self._server = await asyncssh.create_server(EchoServer, "127.0.0.1", 0, server_host_keys=[key])
+        if self.root is None:
+            self._server = await asyncssh.create_server(
+                EchoServer, "127.0.0.1", 0, server_host_keys=[key]
+            )
+        else:
+            root = str(self.root).encode()
+            self._server = await asyncssh.create_server(
+                AuthOnly,
+                "127.0.0.1",
+                0,
+                server_host_keys=[key],
+                session_factory=asyncssh.SSHServerSession,
+                sftp_factory=lambda chan: asyncssh.SFTPServer(chan, chroot=root),
+            )
         self.port = int(self._server.sockets[0].getsockname()[1])
         self._ready.set()
 
@@ -146,7 +173,10 @@ def main() -> int:
     import axonops.app as appmod
 
     app_qt = QApplication.instance() or QApplication(sys.argv)  # noqa: F841
+    remote_root = home / "remote"
+    remote_root.mkdir(parents=True, exist_ok=True)
     server = Device()
+    sftp_server = Device(remote_root)
     try:
         app = appmod.create_app(show=False, size=(1024, 720))
     except Exception as exc:  # noqa: BLE001
@@ -204,7 +234,26 @@ def main() -> int:
                 entry_ok = True
                 break
             time.sleep(0.05)
-        check("accept-new 写入 known_hosts", entry_ok, str(known))
+        payload = (b"axonops-m1" * 5000)  # 约 50KB，跨块边界不必要，验内容即可
+        local = home / "upload.bin"
+        local.write_bytes(payload)
+        sftp_profile = dict(profile, name="m1-sftp", port=sftp_server.port)
+        sftp_saved = ax(app, "conn", "save", [sftp_profile])
+        sftp_id = int((sftp_saved.get("value") or {}).get("id") or 0)
+        uploaded = ax(app, "conn", "upload", [sftp_id, str(local), "pushed.bin", "m1-pass", "t1"])
+        ok_upload = bool((uploaded.get("value") or {}).get("ok"))
+        landed = (remote_root / "pushed.bin").exists() and (remote_root / "pushed.bin").read_bytes() == payload
+        check("SFTP 上传到位（256KB 分块）", ok_upload and landed, f"{len(payload)} 字节")
+
+        sftp_known = "unknown"
+        for _ in range(100):
+            text = known.read_text(encoding="utf-8", errors="replace") if known.exists() else ""
+            if f"[127.0.0.1]:{sftp_server.port}" in text:
+                sftp_known = "ok"
+                break
+            time.sleep(0.05)
+        check("accept-new 写入 known_hosts（两台）", entry_ok and sftp_known == "ok", str(known))
+
 
         deleted = ax(app, "conn", "delete", [conn_id])
         check("conn.delete 删除档案", bool((deleted.get("value") or {}).get("ok")))

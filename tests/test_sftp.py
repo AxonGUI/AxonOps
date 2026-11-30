@@ -6,6 +6,8 @@ import asyncio
 import faulthandler
 import os
 import threading
+import time
+import traceback
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
@@ -56,7 +58,16 @@ class _Device:
 
     def _run(self) -> None:
         asyncio.set_event_loop(self.loop)
-        self.loop.run_until_complete(self._start())
+        # Windows runner 上 create_server 偶发失败：把栈打出来并重试，别静默卡 10 秒
+        for attempt in range(3):
+            try:
+                self.loop.run_until_complete(self._start())
+                break
+            except Exception:
+                traceback.print_exc()
+                if attempt == 2:
+                    raise
+                time.sleep(0.5)
         self.loop.run_forever()
 
     async def _start(self) -> None:

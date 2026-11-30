@@ -4,6 +4,7 @@ import StarterKit from "@tiptap/starter-kit";
 import { AxonBlock } from "../axonBlock";
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { call, on } from "../axon";
+import { getRichBlockRenderer } from "../richBlocks";
 import { clearStaged, staging, takeStaged } from "../staging";
 
 type DocItem = { id: string; title: string; updated: string };
@@ -290,6 +291,37 @@ onMounted(() => {
     return versions.value.length;
   };
   // 验收脚本用：点第 index 个历史版本，等价于用户点列表里的那一行
+  // 插件注册渲染器 / 重新装饰：node view 已经建好的外壳，直接按 kind 再跑一遍装饰函数
+  const redecorate = (): void => {
+    const root = editor.value?.view.dom;
+    if (!root) return;
+    root.querySelectorAll<HTMLElement>(".axon-block-wrap").forEach((wrap) => {
+      const kind = String(wrap.dataset.kind || "output");
+      const head = wrap.querySelector<HTMLElement>(".axon-block-head");
+      const pre = wrap.querySelector<HTMLElement>("pre.axon-block");
+      const render = getRichBlockRenderer(kind);
+      if (!head || !pre || !render) return;
+      head.replaceChildren();
+      head.hidden = true;
+      try {
+        render({ kind, text: pre.textContent || "", el: wrap, head });
+        head.hidden = head.childElementCount === 0;
+      } catch (error) {
+        head.hidden = false;
+        head.textContent = `渲染器出错：${String((error as Error)?.message || error)}`;
+      }
+    });
+  };
+  window.addEventListener("axonops:richblocks-changed", redecorate);
+  // 验收脚本用：插入一个指定 kind 的块（界面上的「插入块」菜单以后也走这里）
+  w.__recordInsertBlock = (kind: string, text: string) => {
+    editor.value
+      ?.chain()
+      .focus()
+      .insertContent({ type: "axonBlock", attrs: { kind }, content: [{ type: "text", text }] })
+      .run();
+    return editor.value?.getHTML() ?? "";
+  };
   w.__pickVersion = async (index: number) => {
     await pickVersion(Number(index));
     return diffText.value;

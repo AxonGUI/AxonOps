@@ -59,38 +59,29 @@ def activate(host: PluginHost) -> None:
 **禁止**：插件直接 `import` 主程序内部模块（只能 import `axonops.plugin_api`），
 直接开 socket 监听，或自行写文档文件。违反时插件加载器会拒绝激活并在界面报错。
 
-## 前端 API
+## Web 渲染器（块的「长相」）
+
+插件可以接管某类块的外观。清单里声明 `"entry": {"web": "renderer.js"}`，主程序在页面就绪后
+把源码读出来执行（插件在用户数据目录，和打包后的 web 根不在一起，所以不走静态服务）。
 
 ```js
-// web.js
-export function activate(ctx) {
-  ctx.registerPanel({
-    id: "traffic",
-    mount(el, api) { /* Vue 组件或原生 DOM */ },
-  })
-  ctx.registerRichBlock({
-    kind: "traffic-policy",
-    component: TrafficBlock,          // 接收 { event, editable }
-  })
-  ctx.commands.register("traffic.apply", async () => { ... })
-  ctx.on("session:switch", (id) => { ... })
-}
+// renderer.js —— 只拿到外壳，正文仍归编辑器
+AxonOps.registerRichBlock("traffic-policy", ({ head, el, text }) => {
+  head.append(makeToolbar(el, text))   // 标题栏、徽标、折叠按钮都行
+})
 ```
 
-`ctx` 是唯一的门面：`registerPanel / registerRichBlock / commands / on / toast / openExternal`。
-
-## 生命周期与兼容
-
-| 阶段 | 做什么 |
+| 能给 | 不能给 |
 | --- | --- |
-| 扫描 | 读 `plugin.json`，校验 `apiVersion` 与权限名 |
-| 加载 | 在独立模块命名空间里 import `backend.py`（`importlib`，失败不影响主程序） |
-| 激活 | `activate(host)`；前端在页面 ready 后 `activate(ctx)` |
-| 停用 | `deactivate()`；注销所有注册项（按插件 id 反查） |
-| 升级 | 插件记录自己写入过的 `richKinds`；卸载后文档里的旧块降级为 JSON 块（不丢数据） |
+| `head`：块上方的标题栏（没有子元素就自动隐藏） | 改 `pre` 里的正文（正文是编辑器的 `contentDOM`） |
+| `el`：外壳（`div.axon-block-wrap`），可以加 class / 属性 | 拦截键盘、拖拽、选区 |
+| `text`：当前正文纯文本（每次更新会重新调一次） | 同步读数据库、直接发消息 |
 
-- `apiVersion` 是整数；主程序支持 `1..N`，超出范围只警告不阻止（仍可加载，但界面标「未验证」）。
-- 插件可以声明 `"requires": {"axonops": ">=0.3,<0.5"}`。
+- 限制：单个 `renderer.js` ≤ 256 KB；只读插件目录内的文件（`entry.web` 指到目录外直接忽略）。
+- 异常隔离：渲染函数抛错时只在标题栏显示一行「渲染器出错：…」，正文照常可读、记录页不受影响。
+- 卸载/停用后：块仍是 `pre[data-kind]`，标题栏消失，**数据不丢**（没有把内容序列化成插件的私有格式）。
+- 现状（v0.1.11）：Python 动作、Web 渲染器都已落地；`ctx.registerPanel`（插件在界面里开自己的面板）还没做。
+- 示例：`examples/plugins/pretty-note/`（给 `note` 块加「笔记」徽标），验收 `tools/accept_plugin_renderer.py`。
 
 ## 权限与安全
 

@@ -1,0 +1,12 @@
+{
+  "id": "pretty-note",
+  "name": "笔记块外观",
+  "version": "1.0.0",
+  "api": "1",
+  "description": "演示 Web 侧渲染器：给 note 块加一个「笔记」标题栏",
+  "entry": {
+    "web": "renderer.js"
+  },
+  "permissions": [],
+  "contributes": {}
+}

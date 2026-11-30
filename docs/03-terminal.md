@@ -47,6 +47,16 @@ class Session(Protocol):
 3. 前端 `xterm.write(chunk, cb)`，`cb` 里回 `Terminal.ack(bytes)` 做背压；
 4. 未 ack 超过 1 MB 就停读（SSH 侧 `pause_reading()`），降到 256 KB 恢复。
 
+### 输入法、粘贴、组合键（中文用户的第一道坎）
+
+- **IME**：xterm 的 `compositionstart/update/end` 只在**组字结束**时把结果交给 `onData`；
+  组字期间显示候选浮窗（跟随光标的 `textarea`），不能把拼音逐字发到设备；
+- 全角/半角、`Ctrl+Space` 切输入法在部分系统会被前端截获 → 放行，不拦；
+- **粘贴**：> 8 KB 或换行 > 50 行时先弹「将粘贴 N 行，可能直接执行」确认；
+  使用 bracketed paste（`\x1b[200~ … \x1b[201~`），让 vim/readline 识别为粘贴；
+- **组合键**：`Ctrl+Shift+C/V` 走应用菜单不发给设备，其余透传；
+- 本地回显仍默认关闭（避免双字符），串口无回显时按设备档案开启。
+
 ### 滚动缓冲与「发给记录」
 
 - xterm 的 `scrollback` 只做显示（默认 10 000 行）；

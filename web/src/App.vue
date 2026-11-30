@@ -3,11 +3,12 @@ import { onMounted, ref } from "vue";
 import AiPane from "./components/AiPane.vue";
 import DevicesPane from "./components/DevicesPane.vue";
 import RecordPane from "./components/RecordPane.vue";
+import ScriptsPane from "./components/ScriptsPane.vue";
 import TerminalPane from "./components/TerminalPane.vue";
 import { call, decodeChunk, on } from "./axon";
 import { stage } from "./staging";
 
-type CenterTab = "terminal" | "record";
+type CenterTab = "terminal" | "record" | "scripts";
 const tab = ref<CenterTab>("terminal");
 const activeSession = ref("local");
 const activeKind = ref<"local" | "ssh">("local");
@@ -89,6 +90,7 @@ onMounted(() => {
         <nav class="tabs">
           <button :class="{ on: tab === 'terminal' }" @click="tab = 'terminal'">终端</button>
           <button :class="{ on: tab === 'record' }" @click="tab = 'record'">记录</button>
+          <button :class="{ on: tab === 'scripts' }" @click="tab = 'scripts'">脚本</button>
         </nav>
         <TerminalPane
       v-show="tab === 'terminal'"
@@ -98,6 +100,7 @@ onMounted(() => {
       :conn-id="activeConn"
     />
         <RecordPane v-show="tab === 'record'" />
+        <ScriptsPane v-show="tab === 'scripts'" />
       </section>
 
       <aside class="col right" data-region="ai">

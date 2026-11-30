@@ -5,7 +5,13 @@ description = "设备操作、过程留痕、AI 助手：一个窗口里的网�
 readme = "README.md"
 requires-python = ">=3.12,<3.16"
 license = { text = "MIT" }
-dependencies = ["axon-gui>=5.8.2", "typing-extensions>=4.12", "keyring>=25"]
+dependencies = [
+  "axon-gui>=5.8.2",
+  "typing-extensions>=4.12",
+  "keyring>=25",
+  "pytest>=8.4",
+  "pytest-json-report>=1.5",
+]
 
 [project.optional-dependencies]
 winpty = ["pywinpty>=3.0; sys_platform == 'win32'"]
@@ -14,6 +20,7 @@ dev = [
   "datamodel-code-generator>=0.106",
   "jsonschema>=4.24",
   "pytest>=8.4",
+  "pytest-json-report>=1.5",
   "pytest-asyncio>=1.1",
   "ruff>=0.14",
   "mypy>=1.18",
@@ -25,6 +32,7 @@ dev = [
   "datamodel-code-generator>=0.106",
   "jsonschema>=4.24",
   "pytest>=8.4",
+  "pytest-json-report>=1.5",
   "pytest-asyncio>=1.1",
   "ruff>=0.14",
   "mypy>=1.18",

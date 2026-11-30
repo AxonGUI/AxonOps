@@ -232,6 +232,42 @@ def check_plugin_install(app: Any, view: Any) -> Check:
         return Check("插件能从 zip 安装并卸载", False, f"{exc!r}")
 
 
+def check_scripts(app: Any, view: Any) -> Check:
+    """自动化：选脚本 → 带参数运行 → 用例通过、日志里能看到输出。"""
+    try:
+        import os
+        from pathlib import Path
+
+        home = Path(os.environ.get("AXONOPS_HOME", ""))
+        folder = home / "scripts"
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / "demo.py").write_text(
+            "from axonops.testkit import params\n\n"
+            "def test_param():\n"
+            "    print('MARKER-script-ran')\n"
+            "    assert params().get('value') == 'abc'\n",
+            encoding="utf-8",
+        )
+        _js_raw(app, view, "window.__centerTab && window.__centerTab('scripts')", 2.0)
+        _wait(app, view, "typeof window.__scriptState === 'function'", 10.0)
+        _js_raw(app, view, "void window.__scriptSelect('demo')", 3.0)
+        _wait(app, view, "(window.__scriptCurrent && window.__scriptCurrent()) === 'demo'", 15.0)
+        _js_raw(app, view, "void window.__scriptRun('{\"value\":\"abc\"}')", 3.0)
+        deadline = time.time() + 90
+        state = "idle"
+        while time.time() < deadline:
+            state = str(_js(app, view, "window.__scriptState()") or "")
+            if state in {"done", "failed", "error", "cancelled"}:
+                break
+            time.sleep(0.3)
+        outcomes = _js(app, view, "window.__scriptCases()") or []
+        text = str(_js(app, view, "window.__scriptLog()") or "")
+        ok = state == "done" and outcomes == ["passed"] and "MARKER-script-ran" in text
+        return Check("脚本能带参数运行并看到输出", ok, f"state={state} cases={outcomes} log={text[-80:]!r}")
+    except Exception as exc:  # noqa: BLE001
+        return Check("脚本能带参数运行并看到输出", False, f"{exc!r}")
+
+
 def check_delete(app: Any, view: Any) -> Check:
     try:
         created = _call(app, view, "doc", "create", ["M2 待删"])
@@ -270,6 +306,7 @@ def main() -> int:
         check_search(app, view),
         check_plugin(app, view),
         check_plugin_install(app, view),
+        check_scripts(app, view),
         check_delete(app, view),
     ]
     view.close()

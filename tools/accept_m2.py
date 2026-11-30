@@ -181,9 +181,17 @@ def check_plugin(app: Any, view: Any) -> Check:
             time.sleep(0.2)
         seen = "demo" in ids
         _js_raw(app, view, "window.__pluginToggle('demo')", 3.0)
-        time.sleep(0.6)
-        state = _call(app, view, "plugin", "list", [])
-        disabled = any(item.get("id") == "demo" and item.get("enabled") is False for item in state or [])
+        # 轮询而不是 sleep：Windows 上 0.6s 内 set_enabled 有时还没落盘（CI 实测 TODO）
+        deadline = time.time() + 15
+        disabled = False
+        while time.time() < deadline:
+            state = _call(app, view, "plugin", "list", [])
+            disabled = any(
+                item.get("id") == "demo" and item.get("enabled") is False for item in state or []
+            )
+            if disabled:
+                break
+            time.sleep(0.2)
         _call(app, view, "plugin", "set_enabled", ["demo", True])
         import shutil
 
@@ -327,6 +335,35 @@ def check_ai_tools(app: Any, view: Any) -> Check:
         return Check("危险工具要确认、拒绝后清空", False, f"{exc!r}")
 
 
+def check_float(app: Any, view: Any) -> Check:
+    """浮窗：真开一个第二顶层窗口，页面加载完成、能收起来。"""
+    try:
+        from axon import AxonGUI
+
+        _js_raw(app, view, "window.__ax('float','toggle',[])", 3.0)
+        deadline = time.time() + 40
+        opened = visible = False
+        while time.time() < deadline:
+            app.processEvents()
+            views = dict(AxonGUI.instance_dict)
+            float_view = views.get("float")
+            if float_view is not None:
+                visible = bool(float_view.isVisible())
+                if bool(getattr(float_view, "_js_ready", False)):
+                    opened = True
+                    break
+            time.sleep(0.2)
+        _js_raw(app, view, "window.__ax('float','toggle',[])", 3.0)
+        time.sleep(1.0)
+        app.processEvents()
+        after = dict(AxonGUI.instance_dict).get("float")
+        closed = after is not None and not after.isVisible()
+        return Check("浮窗能独立打开与收起", opened and visible and closed,
+                     f"opened={opened} visible={visible} closed={closed}")
+    except Exception as exc:  # noqa: BLE001
+        return Check("浮窗能独立打开与收起", False, f"{exc!r}")
+
+
 def check_delete(app: Any, view: Any) -> Check:
     try:
         created = _call(app, view, "doc", "create", ["M2 待删"])
@@ -368,6 +405,7 @@ def main() -> int:
         check_scripts(app, view),
         check_ai(app, view),
         check_ai_tools(app, view),
+        check_float(app, view),
         check_delete(app, view),
     ]
     view.close()

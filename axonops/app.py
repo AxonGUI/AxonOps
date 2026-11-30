@@ -58,10 +58,22 @@ def serve_static(root: Path) -> tuple[socketserver.ThreadingTCPServer, str]:
 _view: Any = None
 
 
+def _install_hotkey(view: Any) -> None:
+    """Ctrl+Alt+A 呼出/收起浮窗。"""
+    from PySide6.QtGui import QKeySequence, QShortcut
+
+    from . import floatwin
+
+    shortcut = QShortcut(QKeySequence("Ctrl+Alt+A"), view)
+    shortcut.activated.connect(lambda: floatwin.toggle())
+    view._axonops_hotkey = shortcut
+
+
 def create_app(*, show: bool = True, size: tuple[int, int] = (1280, 800)) -> AxonGUI:
     """建窗口、挂控制器、起静态服务。控制器必须在建窗口前 import（装饰器注册）。"""
     import axonops.ai.controller
     import axonops.connections.controller
+    import axonops.float_controller
     import axonops.plugins.controller
     import axonops.record.controller
     import axonops.terminal.controller
@@ -72,7 +84,11 @@ def create_app(*, show: bool = True, size: tuple[int, int] = (1280, 800)) -> Axo
     global _view
     _view = view
     view.resize(*size)
+    from . import floatwin
+
+    floatwin.init_bridge()
     view.setWindowTitle("AxonOps")
+    _install_hotkey(view)
     setattr(view, _STATIC_ATTR, httpd)  # 保活：关窗时 shutdown
     if show:
         view.show()

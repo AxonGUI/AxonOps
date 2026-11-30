@@ -81,7 +81,58 @@ jump:
 - `~/.ssh/config`：解析 `Host`/`HostName`/`User`/`Port`/`IdentityFile`/`ProxyJump`；
 - PuTTY/Xshell 会话导入（P2）：解析注册表或 `%APPDATA%` 配置，能导多少导多少，导入报告列明跳过项。
 
-### 端口转发
+### 设备组与跨设备协同
+
+**设备**（Device）= 连接参数 + 凭据引用，和 MobaXterm 的保存会话同级：
+
+```json
+{
+  "id": "sw-core-01",
+  "name": "核心交换机 01",
+  "protocol": "ssh",
+  "host": "10.0.0.11", "port": 22, "user": "admin",
+  "auth": {"kind": "password", "secret_ref": "keyring:axon:sw-core-01"},
+  "jump": ["bastion-01"],
+  "tags": ["core", "huawei"]
+}
+```
+
+- 凭据存系统钥匙串（`keyring`），库里只存引用；支持 password / private-key / ssh-agent；
+- **不做**集中托管：没有"服务器替你保管所有人的设备密码"这种形态；
+- 设备组 = 标签或文件夹，一键开组内全部会话；
+- 广播 = 向选中的多个会话同时发一条命令（命中危险词则逐台确认）。
+
+**跨设备协同**（链路改造、双机对接）用角色绑定：
+
+```jsonc
+// 协同场景定义
+{
+  "id": "link-sw01-sw02",
+  "roles": {"A": "sw-core-01", "B": "sw-core-02"},
+  "steps": [
+    {"role": "A", "cmd": "interface GE0/0/1", "note": "先关 A 侧"},
+    {"role": "A", "cmd": "shutdown"},
+    {"role": "B", "cmd": "ip route-static 10.20.0.0 24 10.0.0.1"},
+    {"role": "A", "cmd": "undo shutdown", "note": "再开 A 侧"}
+  ]
+}
+```
+
+执行：逐条（默认）或整组（危险步骤仍逐条确认）。每步产出一个带 role 的 Op，
+记录页合成一个 `session-group` 块：
+
+```markdown
+:::session-group{roles="A:sw-core-01,B:sw-core-02" started="2026-11-30T22:04:11+08:00"}
+A 22:04:11  interface GE0/0/1 / shutdown
+B 22:04:19  ip route-static 10.20.0.0 24 10.0.0.1
+A 22:04:26  undo shutdown
+:::
+```
+
+pytest 侧同构：`@pytest.mark.axon(roles={"A": "sw-core-01", "B": "sw-core-02"})`，
+fixture 注入 `devices: dict[str, Device]`，脚本里 `devices["A"].run(...)`。
+
+## 端口转发
 
 | 类型 | 用法 |
 | --- | --- |

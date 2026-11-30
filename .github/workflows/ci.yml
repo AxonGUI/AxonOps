@@ -95,6 +95,9 @@ jobs:
           AXONOPS_TEST_HOOKS: "1"
         shell: bash
         run: uv run python tools/accept_terminal_search.py
+      - name: 记录页版本历史验收
+        run: .venv/bin/python tools/accept_record_diff.py
+
       - name: 运行中心验收（真子进程 + 抽屉 + 取消）
         env:
           QTWEBENGINE_DISABLE_SANDBOX: "1"

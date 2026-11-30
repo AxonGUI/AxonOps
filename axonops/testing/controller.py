@@ -53,6 +53,10 @@ class TestingController:
             return {"ok": False, "error": "参数必须是 JSON 对象"}
         return runner.run(name, params, timeout=timeout)
 
+    def history(self, limit: int = 50) -> list[dict[str, Any]]:
+        """运行中心：正在跑/排队的 + 历史摘要（最近 200 条，落盘）。"""
+        return runner.history(limit)
+
     def queue(self) -> list[dict[str, Any]]:
         return runner.queue()
 

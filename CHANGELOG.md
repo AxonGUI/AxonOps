@@ -4,6 +4,21 @@
 
 ## [Unreleased]
 
+## [0.1.8] - 2026-11-30
+
+### Added
+
+- 运行中心：底部状态栏显示「N 个运行中」，点开右侧抽屉查看正在跑/排队/最近历史，
+  可取消排队或运行中的条目；历史摘要落盘到 `${state}/runs.json`（最近 200 条）。
+- `tools/accept_run_center.py`：真 pytest 子进程验收（出现 → 抽屉可见 → 取消 → cancelled → 落盘），进 CI。
+
+### Fixed
+
+- 取消正在运行的脚本被记成 `failed`：`_execute` 只看到了非零退出码。现在记
+  `cancel_requested`，状态为 `cancelled`——运行中心不该把「人按了取消」显示成失败。
+- `runner` 单例在 `_load_history` 定义之前构造（模块级 NameError）；mypy 不检查
+  模块级执行顺序，只有真跑起来才炸。
+
 ## [0.1.7] - 2026-11-30
 
 ### Added

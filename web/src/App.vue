@@ -3,6 +3,7 @@ import { onMounted, ref, watch } from "vue";
 import AiPane from "./components/AiPane.vue";
 import DevicesPane from "./components/DevicesPane.vue";
 import RecordPane from "./components/RecordPane.vue";
+import RunDrawer from "./components/RunDrawer.vue";
 import ScriptsPane from "./components/ScriptsPane.vue";
 import TerminalPane from "./components/TerminalPane.vue";
 import { call, decodeChunk, on } from "./axon";
@@ -20,6 +21,8 @@ const activeConn = ref(0);
 // 验收脚本按 window.__termText 判断「终端有没有回显」——把它放在 App 层，
 // 这样即使终端面板还没挂载，事件也不会丢。
 const termText = ref("");
+const runCenter = ref<{ show: () => void } | null>(null);
+const runningCount = ref(0);
 
 type Transfer = { session: string; done: number; total: number };
 const transfers = ref<Transfer[]>([]);
@@ -89,6 +92,19 @@ onMounted(() => {
   watch(encoding, rebuild);
   w.__setEncoding = (value: string) => setEncoding(value);
 
+  // 底部状态栏的「N 个运行中」：queued/started/done 三类事件足够推算，
+  // 不用为了一个数字去轮询后端。
+  on("test:queued", () => {
+    runningCount.value += 1;
+  });
+  on("test:done", () => {
+    runningCount.value = Math.max(0, runningCount.value - 1);
+  });
+  w.__openRunCenter = () => {
+    runCenter.value?.show();
+    return true;
+  };
+
   on("term:data", (session, chunk) => {
     if (typeof chunk !== "string") return;
     const bytes = bytesFromBase64(chunk);
@@ -153,8 +169,12 @@ onMounted(() => {
     <footer class="statusbar">
       <span class="dot" /> {{ activeSession }} · UTF-8
       <span class="spacer" />
+      <button class="ghost" data-testid="btn-run-center" @click="runCenter?.show()">
+        运行中心 · {{ runningCount }} 个运行中
+      </button>
       <span class="muted">{{ termText.length }} 字符</span>
     </footer>
+    <RunDrawer ref="runCenter" />
   </div>
 </template>
 
@@ -185,4 +205,6 @@ onMounted(() => {
 .tabs button.on { color: var(--text); border-bottom-color: var(--accent); }
 .statusbar { display: flex; gap: 8px; align-items: center; height: 26px; padding: 0 12px; font-size: 12px; color: var(--muted); background: var(--panel); border-top: 1px solid var(--line); }
 .dot { width: 8px; height: 8px; border-radius: 50%; background: #3ecf8e; }
+.ghost { background: transparent; border: 1px solid var(--line); color: var(--muted); border-radius: 4px; font-size: 11px; padding: 2px 8px; cursor: pointer; }
+.ghost:hover { color: var(--text); }
 </style>

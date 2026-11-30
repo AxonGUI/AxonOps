@@ -18,7 +18,7 @@ interface Profile {
 const profiles = ref<Profile[]>([]);
 const error = ref("");
 const formOpen = ref(false);
-const form = ref({ name: "", host: "", port: 22, username: "", auth: "agent", known_hosts: "strict" });
+const form = ref({ name: "", host: "", port: 22, username: "", auth: "agent", known_hosts: "strict", password: "" });
 
 async function refresh() {
   if (!hasBackend()) return;
@@ -33,7 +33,7 @@ async function save() {
     return;
   }
   formOpen.value = false;
-  form.value = { name: "", host: "", port: 22, username: "", auth: "agent", known_hosts: "strict" };
+  form.value = { name: "", host: "", port: 22, username: "", auth: "agent", known_hosts: "strict", password: "" };
   await refresh();
 }
 
@@ -61,6 +61,12 @@ defineExpose({ refresh });
         <input v-model="form.username" placeholder="用户名" />
       </div>
       <div class="row">
+        <input
+          v-if="form.auth === 'password'"
+          v-model="form.password"
+          type="password"
+          placeholder="密码（存进系统钥匙串，不落库）"
+        />
         <select v-model="form.auth">
           <option value="agent">SSH agent</option>
           <option value="key">私钥文件</option>

@@ -16,6 +16,9 @@ const activeConn = ref(0);
 // 这样即使终端面板还没挂载，事件也不会丢。
 const termText = ref("");
 
+type Transfer = { session: string; done: number; total: number };
+const transfers = ref<Transfer[]>([]);
+
 function onConnect(payload: { session: string; connId: number; name: string }) {
   activeKind.value = payload.connId ? "ssh" : "local";
   activeConn.value = payload.connId;
@@ -39,6 +42,11 @@ onMounted(() => {
       w.__axResult = { done: true, ok: false, error: String(error) };
     }
   };
+  on("transfer:progress", (session, done, total) => {
+    const list = transfers.value.filter((t) => t.session !== session);
+    list.push({ session: String(session), done: Number(done), total: Number(total) });
+    transfers.value = list;
+  });
   on("term:data", (_session, chunk) => {
     if (typeof chunk !== "string") return;
     const text = decodeChunk(chunk); // 事件里是 base64，界面与验收都看解码后的文本
@@ -56,6 +64,12 @@ onMounted(() => {
       <span class="spacer" />
       <span class="muted">M0 骨架</span>
     </header>
+
+    <div v-if="transfers.length" class="transfers" data-region="transfers">
+      <span v-for="t in transfers" :key="t.session" class="transfer">
+        {{ t.session }} · {{ Math.round((t.done / Math.max(t.total, 1)) * 100) }}%
+      </span>
+    </div>
 
     <main class="body">
       <aside class="col left" data-region="devices">
@@ -94,6 +108,18 @@ onMounted(() => {
 </template>
 
 <style scoped>
+.transfers {
+  display: flex;
+  gap: 12px;
+  padding: 4px 12px;
+  border-bottom: 1px solid #1c1c20;
+  font-size: 12px;
+  color: #8b949e;
+}
+.transfer {
+  white-space: nowrap;
+}
+
 .shell { display: flex; flex-direction: column; height: 100%; }
 .topbar { display: flex; gap: 10px; align-items: center; padding: 0 14px; height: 38px; background: var(--panel); border-bottom: 1px solid var(--line); }
 .spacer { flex: 1; }

@@ -89,6 +89,12 @@ jobs:
           AXONOPS_TEST_HOOKS: "1"
         shell: bash
         run: uv run python tools/accept_terminal_encoding.py
+      - name: 终端搜索验收（真窗口，搜得到/搜不到）
+        env:
+          QTWEBENGINE_DISABLE_SANDBOX: "1"
+          AXONOPS_TEST_HOOKS: "1"
+        shell: bash
+        run: uv run python tools/accept_terminal_search.py
       - name: M1 验收（SSH 档案 + 真会话回显）
         env:
           QTWEBENGINE_DISABLE_SANDBOX: "1"

@@ -4,6 +4,21 @@
 
 ## [Unreleased]
 
+## [0.1.7] - 2026-11-30
+
+### Added
+
+- 终端搜索：`Ctrl+F` 打开搜索条，`Enter` / `Shift+Enter` 前后跳，`Esc` 关闭。
+  匹配的是屏幕上显示的文字（切 GBK 后搜中文也能命中）。
+- `tools/accept_terminal_search.py`：真窗口验收，覆盖「搜不到不存在的串」
+  「搜得到刚注入的串」「GBK 解码后中文可搜」三种情形，进 CI。
+
+### Fixed
+
+- 终端面板在 `AxonInit` 完成前挂载时会永久停在「这是纯网页形态」提示上：
+  第一版挂载时直接判断 `hasBackend()`，为 false 就提前 return，连数据监听都没挂。
+  现在先 `await ready` 再判断。这个竞态是搜索验收注入数据收不到时暴露的。
+
 ## [0.1.6] - 2026-11-30
 
 ### Added

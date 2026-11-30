@@ -78,6 +78,21 @@ class TerminalController:
         service.close(session)
         return {"ok": True}
 
+    def inject(self, session: str, data_base64: str) -> dict[str, Any]:
+        """验收钩子：把 base64 字节当作设备输出塞进会话（需 AXONOPS_TEST_HOOKS=1）。"""
+        if os.environ.get("AXONOPS_TEST_HOOKS") != "1":
+            return {"ok": False, "error": "测试钩子未开启（AXONOPS_TEST_HOOKS=1）"}
+        service = self._get_service()
+        if service is None:
+            return {"ok": False}
+        import base64 as _base64
+
+        try:
+            data = _base64.b64decode(data_base64, validate=True)
+        except ValueError as exc:
+            return {"ok": False, "error": f"base64 不合法：{exc}"}
+        return {"ok": service.inject(session, data)}
+
     def stats(self, session: str) -> dict[str, Any]:
         service = self._get_service()
         target = service.get(session) if service else None

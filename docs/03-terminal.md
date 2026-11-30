@@ -92,3 +92,27 @@ host.register_session_hook("on_output", my_hook)  # 输出旁路（告警、高�
 
 工具箱的每个功能都产出 `OperationEvent`（如「探测 10.1.1.0/24 的 22 端口，3 台开放」），
 所以一次探测也能一键进记录页。
+
+### 编码（UTF-8 / GBK / Latin-1）
+
+终端右上角有编码下拉。设备发来的字节由前端解码，后端只负责搬运原始字节。
+
+**为什么要有「切换时整屏重放」**：用户通常是在看到一屏 `�` 之后才想起来切 GBK。
+如果只对「新数据」换解码器，之前的内容还是乱码，等于没救。所以前端保留最近
+1 MB 的原始字节（`web/src/rawRing.ts`），切换时按新编码整块重解、`reset()` 后重画——
+ANSI 序列一起重放，颜色和光标位置不会丢。
+
+**为什么 GBK 走 `gb18030` 标签**：GB18030 是 GBK 的超集，而 Chromium 的
+`TextDecoder` 认 `gb18030`、不认 `gbk`/`csgb2312`（后两个直接抛 `RangeError`）。
+统一用超集，既覆盖 GBK 也覆盖更少见的四字节字。
+
+**块边界**：解码器按会话复用并带 `stream: true`，一个双字节字符被切在两块中间时
+不会先出半个替换字符。
+
+**验收**：`tools/accept_terminal_encoding.py` 通过测试钩子
+（`terminal.inject`，需 `AXONOPS_TEST_HOOKS=1`）把 `bytes([0xd6,0xd0,0xce,0xc4])`
+塞进会话——走的是和读线程同一个缓冲与合帧路径，只有「设备怎么产生这些字节」是模拟的。
+断言三段：UTF-8 下是替换字符 → 切 GBK 见中文 → 切回 UTF-8 又回到替换字符。
+用注入而不是在 shell 里跑命令，是因为 Windows 没有假串口、cmd 也没有可靠的方式吐任意字节；
+CI 在 Windows 与 Linux 各跑一遍。
+

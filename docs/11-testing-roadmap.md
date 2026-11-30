@@ -95,6 +95,7 @@ Windows：用 `com0com` 虚拟串口（CI 上跳过，标 `skip(platform)`，与
 - [x] 本地终端（PTY / ConPTY）打通：按键 → PTY → 回显（16ms 合帧、32KB/帧）；
 - [x] `.mdoc` 存储：新建 → 保存 → 重开内容一致（原子写、中文/换行归一）；
 - [x] `tools/accept_m0.py` 5/5 绿，CI 在 windows-latest 与 ubuntu-22.04 各跑一遍；
+- [x] `tools/accept_terminal_encoding.py`（真 pty 写 GBK 字节，断言切换前后），同一 job 里跑；
 - 插件加载器与暂存区 note → 文档，按实现顺序挪进 M2/M3（M0 只保证「窗口能开、终端能敲、文档能存」）。
 
 实测读数（2026-11-30，本机 Linux offscreen + 真通道）：
@@ -197,7 +198,7 @@ RDP/VNC、云端同步、移动端、多租户堡垒机、自动更新。这五�
 | M5 AI | ✅ 主干 | Provider、工具开关、确认门、审计、模型工具调用；流式输出未做 |
 | M6 打包 | ✅ 主干 | PyInstaller 三平台、冒烟、release 流程；图标/首启引导/网络工具箱未做 |
 
-验证口径：`pytest -q` 52 passed、`accept_m0` 5/5、`accept_m1` 8/8、`accept_m2` 14/14、`mypy --strict` 0、`ruff` 0、CI 9 个 check 在 Windows 与 Linux 各跑一遍。
+验证口径：`pytest -q`、`accept_m0`、`accept_m1`、`accept_m2`、`accept_terminal_encoding` 全绿，`web/scripts/test-encoding.mjs` 21 条、`mypy --strict` 0、`ruff` 0、`vue-tsc` 0，CI 9 个 check 在 Windows 与 Linux 各跑一遍。
 
 ### M1 补充：Telnet（2026-11-30）
 

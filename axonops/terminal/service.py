@@ -88,6 +88,17 @@ class TerminalSession(QObject):
     def resize(self, cols: int, rows: int) -> None:
         self.backend.resize(cols, rows)
 
+    def inject(self, data: bytes) -> None:
+        """把字节塞进输出缓冲，等价于「设备刚刚说了这些」。
+
+        只给验收用（`AXONOPS_TEST_HOOKS=1`）：否则串口/Telnet 的编码切换
+        在 CI 上没法造出真实设备字节——Windows 没有假串口，cmd 里也没有
+        可靠的方式吐任意字节。走的是和真实读线程同一个 `_buf`/合帧路径。
+        """
+        if data:
+            with self._lock:
+                self._buf.extend(data)
+
     def interrupt(self) -> None:
         self.backend.interrupt()
 
@@ -131,6 +142,13 @@ class TerminalService:
 
     def get(self, session_id: str) -> TerminalSession | None:
         return self.sessions.get(session_id)
+
+    def inject(self, session_id: str, data: bytes) -> bool:
+        session = self.sessions.get(session_id)
+        if session is None:
+            return False
+        session.inject(data)
+        return True
 
     def close(self, session_id: str) -> None:
         session = self.sessions.pop(session_id, None)

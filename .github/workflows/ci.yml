@@ -83,6 +83,12 @@ jobs:
         env:
           QTWEBENGINE_DISABLE_SANDBOX: "1"
         run: uv run python tools/accept_m0.py
+      - name: 终端编码验收（真通道 + 真 GBK 字节）
+        env:
+          QTWEBENGINE_DISABLE_SANDBOX: "1"
+          AXONOPS_TEST_HOOKS: "1"
+        shell: bash
+        run: uv run python tools/accept_terminal_encoding.py
       - name: M1 验收（SSH 档案 + 真会话回显）
         env:
           QTWEBENGINE_DISABLE_SANDBOX: "1"

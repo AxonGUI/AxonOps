@@ -1,11 +1,14 @@
 <script setup lang="ts">
-import { onMounted, ref } from "vue";
+import { onMounted, ref, watch } from "vue";
 import AiPane from "./components/AiPane.vue";
 import DevicesPane from "./components/DevicesPane.vue";
 import RecordPane from "./components/RecordPane.vue";
 import ScriptsPane from "./components/ScriptsPane.vue";
 import TerminalPane from "./components/TerminalPane.vue";
 import { call, decodeChunk, on } from "./axon";
+import { bytesFromBase64, createDecoder } from "./encoding";
+import { encoding, setEncoding } from "./encodingState";
+import { RawRing } from "./rawRing";
 import { stage } from "./staging";
 
 type CenterTab = "terminal" | "record" | "scripts";
@@ -60,9 +63,42 @@ onMounted(() => {
     list.push({ session: String(session), done: Number(done), total: Number(total) });
     transfers.value = list;
   });
-  on("term:data", (_session, chunk) => {
+  // 验收脚本按 `__termText` 判断回显，所以 App 层也留一份原始字节：
+  // 用户切编码时，这段文本要跟着重新解，否则验收看到的是旧编码的乱码。
+  const rings = new Map<string, RawRing>();
+  const decoders = new Map<string, TextDecoder>();
+  const ringOf = (session: string) => {
+    let ring = rings.get(session);
+    if (!ring) {
+      ring = new RawRing(1_000_000);
+      rings.set(session, ring);
+      decoders.set(session, createDecoder(encoding.value));
+    }
+    return ring;
+  };
+  const rebuild = () => {
+    let text = "";
+    for (const [session, ring] of rings) {
+      if (ring.size === 0) continue;
+      decoders.set(session, createDecoder(encoding.value));
+      text += createDecoder(encoding.value).decode(ring.concat());
+    }
+    termText.value = text;
+    w.__termText = text;
+  };
+  watch(encoding, rebuild);
+  w.__setEncoding = (value: string) => setEncoding(value);
+
+  on("term:data", (session, chunk) => {
     if (typeof chunk !== "string") return;
-    const text = decodeChunk(chunk); // 事件里是 base64，界面与验收都看解码后的文本
+    const bytes = bytesFromBase64(chunk);
+    ringOf(String(session)).push(bytes);
+    let decoder = decoders.get(String(session));
+    if (!decoder) {
+      decoder = createDecoder(encoding.value);
+      decoders.set(String(session), decoder);
+    }
+    const text = decoder.decode(bytes, { stream: true });
     termText.value += text;
     w.__termText = (w.__termText as string) + text;
   });

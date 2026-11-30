@@ -53,6 +53,9 @@ class TestingController:
             return {"ok": False, "error": "参数必须是 JSON 对象"}
         return runner.run(name, params, timeout=timeout)
 
+    def queue(self) -> list[dict[str, Any]]:
+        return runner.queue()
+
     def status(self, run_id: str) -> dict[str, Any]:
         return runner.status(run_id)
 

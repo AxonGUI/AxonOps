@@ -53,9 +53,10 @@ class RunState:
     run_id: str
     script: str
     params: dict[str, Any] = field(default_factory=dict)
-    state: str = "running"  # running | done | failed | cancelled | error
+    state: str = "queued"  # queued | running | done | failed | cancelled | error
     lines: list[str] = field(default_factory=list)
     cases: list[CaseResult] = field(default_factory=list)
+    timeout: float = 600.0
     exit_code: int | None = None
     error: str = ""
     started: float = field(default_factory=time.time)
@@ -81,6 +82,9 @@ class ScriptRunner:
         self._runs: dict[str, RunState] = {}
         self._procs: dict[str, subprocess.Popen[str]] = {}
         self._lock = threading.Lock()
+        self._queue: list[RunState] = []
+        self._wake = threading.Condition(self._lock)
+        self._worker: threading.Thread | None = None
         self._emit: Emit | None = None
 
     def set_emitter(self, emit: Emit | None) -> None:
@@ -95,12 +99,36 @@ class ScriptRunner:
         path = scripts_dir() / f"{script}.py"
         if not path.is_file():
             return {"ok": False, "error": f"没有这个脚本：{script}"}
-        run = RunState(run_id=uuid.uuid4().hex[:8], script=script, params=dict(params or {}))
+        run = RunState(
+            run_id=uuid.uuid4().hex[:8], script=script, params=dict(params or {}), timeout=timeout
+        )
         with self._lock:
+            run.state = "queued"
             self._runs[run.run_id] = run
-        thread = threading.Thread(target=self._execute, args=(run, path, timeout), name=f"run-{run.run_id}", daemon=True)
-        thread.start()
-        return {"ok": True, "run_id": run.run_id}
+            self._queue.append(run)
+            # 位次要算上「正在跑的那一条」：用户看到的是「前面还有几个人」
+            position = sum(1 for item in self._runs.values() if item.state in ("running", "queued"))
+            if self._worker is None or not self._worker.is_alive():
+                self._worker = threading.Thread(target=self._drain, name="axonops-runs", daemon=True)
+                self._worker.start()
+            self._wake.notify()
+        self._event("test:queued", [{"run_id": run.run_id, "script": script, "position": position}])
+        return {"ok": True, "run_id": run.run_id, "position": position}
+
+    def _drain(self) -> None:
+        """串行跑队列：同一时刻只允许一个脚本占着设备，避免两条用例互相踩。"""
+        while True:
+            with self._lock:
+                while not self._queue:
+                    self._wake.wait(timeout=1.0)
+                    if not self._queue:
+                        return
+                run = self._queue.pop(0)
+                if run.state == "cancelled":
+                    continue
+                run.state = "running"
+            self._event("test:started", [{"run_id": run.run_id, "script": run.script}])
+            self._execute(run, scripts_dir() / f"{run.script}.py", run.timeout)
 
     def _execute(self, run: RunState, path: Path, timeout: float) -> None:
         report = scripts_dir() / f".report-{run.run_id}.json"
@@ -205,6 +233,20 @@ class ScriptRunner:
         except subprocess.TimeoutExpired:
             proc.kill()
 
+    def queue(self) -> list[dict[str, Any]]:
+        """排队视图：界面不需要知道内部线程，只要「谁在跑、谁在等」。"""
+        with self._lock:
+            items = [
+                {"run_id": run.run_id, "script": run.script, "state": "queued", "position": index + 1}
+                for index, run in enumerate(self._queue)
+            ]
+            running = [
+                {"run_id": run.run_id, "script": run.script, "state": "running"}
+                for run in self._runs.values()
+                if run.state == "running"
+            ]
+        return running + items
+
     def status(self, run_id: str) -> dict[str, Any]:
         run = self._runs.get(run_id)
         if run is None:
@@ -214,6 +256,12 @@ class ScriptRunner:
     def cancel(self, run_id: str) -> dict[str, Any]:
         with self._lock:
             proc = self._procs.get(run_id)
+            queued = next((item for item in self._queue if item.run_id == run_id), None)
+            if queued is not None:
+                # 还在排队：直接从队列摘掉，不用等它开跑
+                self._queue.remove(queued)
+                queued.state = "cancelled"
+                return {"ok": True}
         if proc is None:
             return {"ok": False, "error": "这次运行已经结束"}
         self._kill(proc)

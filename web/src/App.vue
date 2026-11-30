@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { onMounted, ref, watch } from "vue";
 import AiPane from "./components/AiPane.vue";
+import ToolDrawer from "./components/ToolDrawer.vue";
 import { installRichBlocksBridge } from "./richBlocks";
 import DevicesPane from "./components/DevicesPane.vue";
 import RecordPane from "./components/RecordPane.vue";
@@ -23,6 +24,7 @@ const activeConn = ref(0);
 // 这样即使终端面板还没挂载，事件也不会丢。
 const termText = ref("");
 const runCenter = ref<{ show: () => void } | null>(null);
+const toolbox = ref<{ show: () => void } | null>(null);
 const runningCount = ref(0);
 
 type Transfer = { session: string; done: number; total: number };
@@ -189,12 +191,14 @@ onMounted(() => {
     <footer class="statusbar">
       <span class="dot" /> {{ activeSession }} · UTF-8
       <span class="spacer" />
+      <button class="ghost" data-testid="btn-toolbox" @click="toolbox?.show()">工具箱</button>
       <button class="ghost" data-testid="btn-run-center" @click="runCenter?.show()">
         运行中心 · {{ runningCount }} 个运行中
       </button>
       <span class="muted">{{ termText.length }} 字符</span>
     </footer>
     <RunDrawer ref="runCenter" />
+    <ToolDrawer ref="toolbox" />
   </div>
 </template>
 

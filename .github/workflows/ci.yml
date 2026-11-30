@@ -98,6 +98,9 @@ jobs:
       - name: 首启引导验收
         run: uv run python tools/accept_first_run.py
 
+      - name: 网络工具箱验收
+        run: uv run python tools/accept_toolbox.py
+
       - name: 终端搜索验收（真窗口，搜得到/搜不到）
         env:
           QTWEBENGINE_DISABLE_SANDBOX: "1"

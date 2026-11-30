@@ -1,0 +1,100 @@
+# 02 架构
+
+## 一张图
+
+```
+┌─────────────────────────── Qt 窗口（一个 QWebEngineView） ───────────────────────────┐
+│  Web 前端（Vue 3 + xterm.js + TipTap + CodeMirror）                                  │
+│   ┌──────────────┐  ┌───────────────┐  ┌──────────────┐  插件 UI（web.js）           │
+│   │ 设备操作区    │  │ 记录区         │  │ AI 区         │  ← ctx.registerPanel(...)   │
+│   └──────┬───────┘  └──────┬────────┘  └──────┬───────┘                             │
+└──────────┼─────────────────┼──────────────────┼──────────────────────────────────────┘
+           │  Axon 通道（QWebChannel，双向，类型见 core-js 的 d.ts）
+┌──────────┴─────────────────┴──────────────────┴──────────────────────────────────────┐
+│  Python 服务层（AxonController：asyncio 循环 + 线程池）                                │
+│  SessionHub    RecordHub     AutomationHub   AIHub      PluginHost                    │
+│      │            │              │             │            │                         │
+│  协议适配器      事件总线         pytest 运行器  工具路由      插件 manifest 加载        │
+│  SSH/Telnet/Serial/Local                                                     │
+└──────┼───────────────────────────────────────────────────────────────────────────────┘
+       │
+  设备（网络）、文件系统、SQLite、系统钥匙串
+```
+
+## 分层与职责
+
+| 层 | 内容 | 不做什么 |
+| --- | --- | --- |
+| 视图层 | Vue 组件、xterm 绑定、TipTap 编辑器、文件树 | 不直接读文件、不碰网络 |
+| 前端扩展层 | 插件 `web.js`、富文本块注册表、命令面板 | 不开新 socket |
+| 通道层 | Axon `call/getVar/Event/Store` + 终端专用快通道 | 不做业务判断 |
+| 服务层 | SessionHub、RecordHub、AutomationHub、AIHub、PluginHost | 不碰 DOM |
+| 适配层 | `asyncssh`/`telnetlib3`/`pyserial`/ConPTY、`pytest` 子进程 | 不含 UI 概念 |
+| 存储层 | SQLite（元数据/文档/审计）+ 用户目录文件 | 不存明文口令（用钥匙串引用） |
+
+## 三条数据通路（关键设计）
+
+### 通路 A：终端流（高频、小时延）
+
+```
+xterm onData → 16ms 合帧 → Axon call("Terminal.write", {sessionId, data}) → 会话 PTY/SSH 通道
+远端输出 → 32KB 分片 → Axon call("Terminal.onData", {sessionId, chunk}) → xterm.write
+```
+
+- **合帧**：键盘输入按 16 ms 合并成一次调用（一次 `Axon call` 约 0.28 ms 摊薄成本，
+  但**串行往返在这台机器上有 ~205 ms 唤醒节流**，所以绝不能每个按键一次调用）。
+- **分片**：远端输出单次不超过 32 KB，避免一次调用把通道占满；`xterm.write` 自带背压。
+- **背压**：前端维护未消费字节数，超过 1 MB 时发 `Terminal.ack` 停发，降到 256 KB 恢复。
+- **不做** 通用 Store 里放终端数据——Store 是给状态用的，不是给流用的。
+
+### 通路 B：操作事件流（低频、必经）
+
+```
+各功能 → RecordHub.emit(OperationEvent) → 暂存区（pending）→ 用户 flush → 文档（TipTap JSON）
+```
+
+所有功能必须经过 `RecordHub`，不允许自己写文档。这样「记录」只有一份实现。
+
+### 通路 C：AI 工具流（低频、需确认）
+
+```
+AIHub.callTool(name, args) → 权限/开关检查 → 只读直接执行 / 危险工具弹确认
+   → 执行（复用 SessionHub、RecordHub、AutomationHub 的同一套能力）→ 结果 + 审计
+```
+
+AI 不是第二套实现：它调用的是同一批 Python 能力，只是入口不同。
+
+## 线程/事件循环模型（沿用 Axon）
+
+| 执行体 | 跑什么 | 注意 |
+| --- | --- | --- |
+| Qt 主线程 | UI 事件、`AxonGUI`、`QWebEngineView` | 不能阻塞；`Future.result()` 会死锁 |
+| `controller_loop_thread`（asyncio） | `async def` 控制器：SSH 会话、SFTP、事件推送 | 长任务必须 `await`，不能 `time.sleep` |
+| `controller_sync_executor`（线程池） | 普通 `def` 控制器、`pyserial` 读、`pytest` 管理 | 阻塞库放这里，别堵 asyncio |
+
+**约定**：协议会话统一在 asyncio 侧（`asyncssh`、`telnetlib3` 都是 asyncio 原生）；
+串口用 `pyserial` + 线程读，读到数据后用 `loop.call_soon_threadsafe` 推进队列；
+`netmiko`/`scapy` 这类阻塞库只在 executor 里跑。
+
+## 扩展点（三类，详见 07）
+
+| 扩展点 | 注册方式 | 例子 |
+| --- | --- | --- |
+| 协议适配器 | `host.register_protocol(spec)` | 一套「串口 + 自定义帧协议」 |
+| 设备功能面板 | `host.register_panel(panel)` + 前端 `ctx.registerPanel` | 华为流量配置、资源监控曲线 |
+| 记录块渲染器 | `host.register_rich_kind(kind)` + 前端 `ctx.registerRichBlock` | 「配置 diff」块、「测试结果表」块 |
+
+## 进程与窗口
+
+- **一个进程、一个窗口、三个区域**（可撕出独立窗口，用 `AxonCross` 同步状态）。
+- 理由：每个窗口一个 renderer，两窗口实测常驻 ~700 MB 量级；区域化布局足够日常使用。
+- 撕出窗口时，区域内的状态通过 `AxonStore` 同步，不复制逻辑。
+
+## 故障与恢复
+
+| 故障 | 表现 | 处理 |
+| --- | --- | --- |
+| SSH 断线 | 会话变「断开」，后续调用失败 | 自动重连（可关）+ 记录一条断线事件 |
+| 渲染进程崩溃 | 白窗口 | Axon 5.8 的 `renderProcessCrashed` 自动重载；文档来自磁盘，不丢 |
+| 应用崩溃 | 进程退出 | 文档写前日志（`*.wal.json`）在下次启动时恢复 |
+| 通道断 | Promise reject `CHANNEL_LOST` | 前端提示「连接已断开，正在重载」 |

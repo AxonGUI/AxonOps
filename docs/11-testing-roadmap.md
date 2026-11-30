@@ -1,0 +1,116 @@
+# 11 测试与路线图
+
+## 测试策略
+
+三层，全部自动化（学 Axon 的验证台思路：**真依赖、真窗口、真协议**，不 mock 掉关键路径）。
+
+| 层 | 工具 | 覆盖 | 判据 |
+| --- | --- | --- | --- |
+| 单元 | `pytest` | OperationEvent 合并、脱敏规则、参数 schema→表单、记录序列化 | 纯函数，毫秒级 |
+| 集成 | `pytest` + 真 asyncio | SSH/Telnet/串口会话、SFTP 传输、pytest 运行器 | **`asyncssh` 自带服务端**：在本进程起一个 SSH server（随机端口、临时密钥、内存文件系统），不需要外网或真设备 |
+| 界面 | Axon 验证台（真 `QWebEngineView`） | 三区布局、暂存→发送、富文本块渲染、文件树 CRUD、AI 确认门 | 页面内断言 + 截图存档 |
+
+### 关键夹具
+
+```python
+# tests/fixtures/ssh_server.py
+import asyncssh
+
+@pytest.fixture
+async def ssh_device(tmp_path):
+    host_key = asyncssh.generate_private_key("ssh-ed25519")
+    server = await asyncssh.create_server(
+        Server, "127.0.0.1", 0, server_host_keys=[host_key],
+        process_factory=FakeShell, sftp_factory=FakeSFTP,
+    )
+    yield f"127.0.0.1:{server.sockets[0].getsockname()[1]}", tmp_path
+    server.close()
+```
+
+`FakeShell` 模拟华为 VRP 的提示符与 `display version` 输出；`FakeSFTP` 用临时目录。
+这样「连不上真设备」的环境也能跑全链路。
+
+### 串口怎么测
+
+Linux/macOS：`pty.openpty()` 两端对接（一端给 `pyserial` 的 `serial_for_url("pty://...")`）；
+Windows：用 `com0com` 虚拟串口（CI 上跳过，标 `skip(platform)`，与 AxonShell 的
+`menu/native:popup` 同一处理方式）。
+
+### 界面测试的坑（提前写下来）
+
+- `AxonGUI` 不 `show()` 时页面照跑、断言全绿 → 可见性类断言必须走 `isVisible()`/截图；
+- 主线程里等 `Future` 会死锁 → 统一 `wait_future()`（`processEvents` 轮询）；
+- 保存文档的断言要等 `fsync` 完成后的 mtime，不能只看内存。
+
+## CI
+
+| job | 内容 |
+| --- | --- |
+| `lint` | `ruff` + `mypy --strict`（Python）、`vue-tsc --noEmit`、`eslint` |
+| `unit` | pytest（矩阵 3.12 / 3.13 / 3.14 / 3.15） |
+| `integration` | SSH/Telnet/串口夹具 + SFTP 传输（同一矩阵） |
+| `ui` | xvfb + 真 WebEngine，跑三区交互用例（3.12 + 3.15 两端即可） |
+| `build` | PyInstaller 三平台冒烟（win/mac/linux，只验证能起窗口） |
+
+## 里程碑
+
+### M0 骨架（1–2 周）
+
+- Axon 窗口 + 三区布局 + 插件加载器（空插件也能加载）；
+- 本地终端（PTY）打通：按键 → PTY → 回显；
+- 记录总线 + 暂存区（只有 `note` 一种 kind）+ 「发送」写入 TipTap 文档；
+- 验收：本机终端能用；`Ctrl+Shift+R` 能把一条 note 写进文档并自动保存。
+
+### M1 真设备（2–3 周）
+
+- SSH（密码/密钥/agent）、设备库、会话标签、断线重连；
+- xterm 全功能（搜索、字号、复制粘贴、GBK）；
+- SFTP 双栏 + 队列 + 断点续传；
+- 终端适配器接进 RecordHub（`command`/`output`/命令对）；
+- 验收：连真设备改配置，记录里的命令与发送字节逐字节一致。
+
+### M2 记录页完整（2 周）
+
+- 文件树 CRUD + 拖拽 + 模糊搜索；自动保存 + 写前日志 + 版本 diff；
+- 富文本块：command/output/transfer/probe/test-run/error/ai + 通用 JSON 兜底；
+- 全文搜索（FTS5）；
+- 验收：断网/强杀进程后重开，文档与暂存区都能恢复。
+
+### M3 插件体系（2 周）
+
+- `plugin.json` + 权限 + 生命周期；Python 与 Web 两侧 API 冻结到 `apiVersion: 1`；
+- 示例插件：华为流量配置面板 + 对应记录块 + AI 工具；
+- 验收：不改主程序，只加一个插件目录，面板与记录块都出现。
+
+### M4 自动化（2 周）
+
+- pytest 运行器（子进程 + json-report + 实时日志 + 取消）；
+- 参数 schema → 表单；`device` fixture；结果表 + 插入记录；
+- 验收：写一个 8 台设备的巡检脚本，全程不碰终端也能出记录。
+
+### M5 AI（2 周）
+
+- Provider 抽象 + OpenAI 兼容适配；工具注册（内建 + 插件）；
+- 开关模型 + 确认门 + 审计；
+- 验收：让 AI 生成一条配置命令，未确认不执行；确认后记录里出现 `ai` 块并带工具名。
+
+### M6 打包与打磨（1–2 周）
+
+- PyInstaller 三平台、图标、首启引导；
+- 网络工具箱（连接/路由/探测/流量）；
+- 性能：10 万行输出不卡；50 个会话内存可控。
+
+## 风险与对策
+
+| 风险 | 影响 | 对策 |
+| --- | --- | --- |
+| Axon 通道延迟（串行 ~205 ms） | 终端输入卡 | 16 ms 合帧 + 分片 + 背压（03 已设计）；M0 就压测 |
+| 大输出内存 | 卡死/崩溃 | 环形缓冲 2 MB/会话 + xterm 滚动上限 + 前端虚拟化 |
+| asyncssh EPL-2.0 | 法务顾虑 | 不 fork、不复制源码；必要时换 paramiko（成本见 10） |
+| 插件生态太自由 | 主程序被拖垮 | 权限 + 独立命名空间 + 加载失败隔离；M3 前只允许内置插件 |
+| 富文本 schema 演进 | 旧文档打不开 | 文档存原始 event + 版本号；未知块降级 JSON（06） |
+| PyInstaller × Qt WebEngine | 打包体积/白屏 | 复用 Axon 的 `--onedir` + `sys.stderr` 补丁经验 |
+
+## 不做（再次声明）
+
+RDP/VNC、云端同步、移动端、多租户堡垒机、自动更新。这五条任何一条进来都会改变产品性质。

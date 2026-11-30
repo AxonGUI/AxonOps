@@ -1,0 +1,83 @@
+# 03 终端与协议
+
+## 会话模型
+
+```python
+class Session(Protocol):
+    id: str
+    device_id: str
+    kind: Literal["ssh", "telnet", "serial", "local"]
+    state: Literal["connecting", "ready", "closed", "error"]
+
+    async def open(self) -> None: ...
+    async def write(self, data: str) -> None: ...      # 终端按键
+    async def resize(self, cols: int, rows: int) -> None: ...
+    async def close(self) -> None: ...
+    # 输出通过回调：on_data(bytes) -> 由 SessionHub 分片推给前端
+```
+
+`SessionHub` 负责：建会话、查会话、广播（多会话同发）、重连、清理（见 Axon 的 `_retire` 教训：
+窗口关闭要显式销毁，不能等 GC）。
+
+## 四种协议怎么接
+
+| 协议 | 库 | 选它的理由 | 备注 |
+| --- | --- | --- | --- |
+| SSH | `asyncssh` | asyncio 原生；客户端+**服务端**（自带测试夹具）；SFTP/端口转发/多路复用齐全 | 许可证 EPL-2.0（见 10） |
+| Telnet | `telnetlib3` | 标准库 `telnetlib` 已在 3.13 移除；它是 asyncio 实现 | 处理 IAC 协商、NAWS 窗口大小 |
+| 串口 | `pyserial` + `pyserial-asyncio` | 事实标准；跨平台 | Windows 下 COM 口、Linux `/dev/ttyUSB*`；波特率/校验/流控可配 |
+| 本地终端 | `pywinpty`（Windows ConPTY）/ `pty`（POSIX） | xterm 要一个真 PTY 才能跑 vim/top | 用 `pexpect` 风格的 spawn，不做自研 |
+
+**将来加协议**（如 RDP）不在 P0/P1：`Session` 接口留了口子，但先不实现。
+
+## 终端数据通路（性能是这里最容易被做坏的地方）
+
+### 输入
+
+1. xterm `onData` 事件把按键塞进 16 ms 的合帧缓冲；
+2. 一帧内的按键拼成一个字符串，一次 `Terminal.write`；
+3. 特殊键（`Ctrl+C`、方向键）走同一路，不单独开调用；
+4. **本地回显**：终端默认远端回显（`stty echo`），本地不做假回显——避免双字符；
+   只有串口设备明确不支持回显时才启用本地回显（每个设备档案一个开关）。
+
+### 输出
+
+1. 适配器读到 `bytes` → 用设备档案里的编码解码（默认 UTF-8，可切 GBK/GB18030）；
+2. 按 32 KB 切块，逐块 `Terminal.onData`；
+3. 前端 `xterm.write(chunk, cb)`，`cb` 里回 `Terminal.ack(bytes)` 做背压；
+4. 未 ack 超过 1 MB 就停读（SSH 侧 `pause_reading()`），降到 256 KB 恢复。
+
+### 滚动缓冲与「发给记录」
+
+- xterm 的 `scrollback` 只做显示（默认 10 000 行）；
+- 记录页要的是**原始字节**，所以 `SessionHub` 额外维护一个环形缓冲（每会话最近 2 MB 原始输出），
+  供「记录最后 N 行」使用；
+- 记录时把 ANSI 转成 HTML（保留颜色可选），并附纯文本。
+
+### 为什么不用 Axon Store 传终端数据
+
+Store 是「状态同步」语义（最后一次写赢），终端是「流」语义（每次都要到）。混用会丢字节。
+
+## 会话能力（每个会话都能被插件扩展）
+
+```python
+host.register_session_hook("after_write", my_hook)   # 发出前/后拦截，可改/可审计
+host.register_session_hook("on_output", my_hook)     # 输出旁路（告警、高亮、统计）
+```
+
+用途举例：华为设备的「危险命令二次确认」（看到 `reset`/`undo`/`save` 时先问一句）、
+自动给输出加高亮规则、统计每台设备发过多少命令。
+
+## 网络工具箱（对标 IPOP 的实用功能）
+
+| 功能 | 实现 | 说明 |
+| --- | --- | --- |
+| 本机连接 | `psutil.net_connections()` | 列出 TCP/UDP、PID、进程名，可排序过滤 |
+| 路由表 / 网卡 | `psutil` + `netifaces`（或直接 `ip route`/`route print`） | 跨平台差异用子进程兜底 |
+| 端口探测 | `asyncio.open_connection` 并发 + 超时 | 目标 IP/网段、端口列表/区间、并发数 |
+| 流量统计 | `psutil.net_io_counters(pernic=True)` 采样 | 速率曲线，可开成面板 |
+| 抓包 | 可选插件（`scapy`） | 需要管理员/root；**默认不装**，GPL 隔离到插件里 |
+| 本机小服务 | `http.server` / TCP echo / TFTP | P2，先不做 |
+
+工具箱的每个功能都产出 `OperationEvent`（如「探测 10.1.1.0/24 的 22 端口，3 台开放」），
+所以一次探测也能一键进记录页。

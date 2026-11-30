@@ -95,6 +95,12 @@ jobs:
           AXONOPS_TEST_HOOKS: "1"
         shell: bash
         run: uv run python tools/accept_terminal_search.py
+      - name: 浮窗验收（真顶层窗口 + 置顶）
+        run: uv run python tools/accept_float.py
+
+      - name: AI 面板验收（默认关 + 确认门）
+        run: uv run python tools/accept_ai.py
+
       - name: 记录页版本历史验收
         run: uv run python tools/accept_record_diff.py
 

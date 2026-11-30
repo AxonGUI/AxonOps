@@ -35,19 +35,24 @@ jobs:
       - uses: astral-sh/setup-uv@v10.4.0
         with:
           python-version: "3.12"
-      - run: uv sync --extra dev
-      - name: 打包（onedir）
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+      - run: npm --prefix web ci
+      - run: npm --prefix web run build
+      - run: uv sync --extra dev --extra winpty
+      - name: 打包（PyInstaller onedir，带 web/dist）
         shell: pwsh
-        run: |
-          .venv\Scripts\python -m PyInstaller --noconfirm --windowed --onedir `
-            --name AxonOps --add-data "web;web" axonops\app.py
-      - name: 冒烟（能起窗口、进程能退）
+        run: .venv\Scripts\python tools\build_app.py
+      - name: 冒烟（跑打包产物自己的 --smoke）
         shell: pwsh
+        env:
+          AXONOPS_SMOKE_LOG: ${{ runner.temp }}\axonops-smoke.log
         run: |
-          $p = Start-Process dist\AxonOps\AxonOps.exe -PassThru
-          Start-Sleep -Seconds 8
-          if ($p.HasExited) { throw "进程启动后立即退出（exit=$($p.ExitCode)）" }
-          Stop-Process -Id $p.Id -Force
+          $p = Start-Process dist\AxonOps\AxonOps.exe -ArgumentList "--smoke" -PassThru -Wait
+          $log = Get-Content "$env:AXONOPS_SMOKE_LOG" -ErrorAction SilentlyContinue
+          Write-Host "exit=$($p.ExitCode) log=$log"
+          if ($p.ExitCode -ne 0 -or "$log" -notmatch "SMOKE PASS") { throw "打包产物起不来" }
       - name: 压缩产物
         shell: pwsh
         run: Compress-Archive -Path dist\AxonOps\* -DestinationPath AxonOps-windows-x64.zip
@@ -58,9 +63,9 @@ jobs:
           if-no-files-found: error
 
   smoke-posix:
-    name: ${{ matrix.os }} 冒烟
+    name: ${{ matrix.os }} 打包 + 冒烟
     needs: guard
-    if: needs.guard.outputs.ready == 'true' 
+    if: needs.guard.outputs.ready == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -71,22 +76,45 @@ jobs:
       - uses: astral-sh/setup-uv@v10.4.0
         with:
           python-version: "3.12"
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+      - run: npm --prefix web ci
+      - run: npm --prefix web run build
       - run: uv sync --extra dev
-      - name: 起窗口自检（真窗口，cocoa / xcb）
-        env:
-          QT_QPA_PLATFORM: ${{ matrix.os == 'macos-latest' && 'cocoa' || 'xcb' }}
+      - name: Linux Qt 依赖
+        if: runner.os == 'Linux'
         run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq xvfb libxkbcommon-x11-0 libxcb-cursor0 libxcb-icccm4 \
+            libxcb-keysyms1 libxcb-shape0 libxcb-xinerama0 libxcb-randr0 libxcb-render-util0 \
+            libxkbcommon0 libegl1 libxkbfile1 libxshmfence1 libnss3 libasound2t64 fonts-noto-cjk
+      - name: 打包
+        run: .venv/bin/python tools/build_app.py
+      - name: 冒烟（打包产物 --smoke）
+        env:
+          AXONOPS_SMOKE_LOG: ${{ runner.temp }}/axonops-smoke.log
+          QT_QPA_PLATFORM: ${{ runner.os == 'macOS' && 'cocoa' || 'offscreen' }}
+        run: |
+          set -x
           if [ "$(uname)" = "Linux" ]; then
-            sudo apt-get update -qq && sudo apt-get install -y -qq xvfb libxkbcommon-x11-0 libxcb-cursor0 libxcb-icccm4 libxcb-keysyms1 libxcb-shape0 libxcb-xinerama0 libxcb-randr0 libxcb-render-util0
-            xvfb-run -a .venv/bin/python tools/accept_m0.py
+            xvfb-run -a dist/AxonOps/AxonOps --smoke --smoke-timeout 120
           else
-            .venv/bin/python tools/accept_m0.py
+            dist/AxonOps/AxonOps --smoke --smoke-timeout 120
           fi
+          cat "$AXONOPS_SMOKE_LOG"
+      - name: 打包 tar
+        run: tar -C dist -czf "AxonOps-${{ runner.os == 'macOS' && 'macos-arm64' || 'linux-x64' }}.tar.gz" AxonOps
+      - uses: actions/upload-artifact@v7
+        with:
+          name: AxonOps-${{ runner.os == 'macOS' && 'macos-arm64' || 'linux-x64' }}
+          path: AxonOps-*.tar.gz
+          if-no-files-found: error
 
   publish:
     name: 发布资产
-    needs: [guard, build-windows]
-    if: needs.guard.outputs.ready == 'true' 
+    needs: [guard, build-windows, smoke-posix]
+    if: needs.guard.outputs.ready == 'true'
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/download-artifact@v8

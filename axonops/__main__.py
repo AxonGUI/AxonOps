@@ -28,14 +28,31 @@ def main(argv: list[str] | None = None) -> int:
         return int(app.exec())
 
     deadline = time.time() + args.smoke_timeout
+    ready = False
     while time.time() < deadline:
         app.processEvents()
         if bool(getattr(window, "_js_ready", False)):
-            print("SMOKE PASS", flush=True)
-            return 0
+            ready = True
+            break
         time.sleep(0.1)
-    print("SMOKE FAIL: 前端通道没有建立", flush=True)
-    return 1
+    _smoke_report("SMOKE PASS" if ready else "SMOKE FAIL: 前端通道没有建立")
+    return 0 if ready else 1
+
+
+def _smoke_report(message: str) -> None:
+    """打包成 windowed exe 后没有 stdout，结论要落到文件里给 CI 读。"""
+    import os
+    from pathlib import Path
+
+    from .paths import state_dir
+
+    print(message, flush=True) if sys.stdout is not None else None
+    target = Path(os.environ.get("AXONOPS_SMOKE_LOG") or state_dir() / "smoke.log")
+    try:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(message + "\n", encoding="utf-8")
+    except OSError:
+        pass
 
 
 if __name__ == "__main__":

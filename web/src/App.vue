@@ -9,10 +9,19 @@ import { call, decodeChunk, on } from "./axon";
 type CenterTab = "terminal" | "record";
 const tab = ref<CenterTab>("terminal");
 const activeSession = ref("local");
+const activeKind = ref<"local" | "ssh">("local");
+const activeConn = ref(0);
 
 // 验收脚本按 window.__termText 判断「终端有没有回显」——把它放在 App 层，
 // 这样即使终端面板还没挂载，事件也不会丢。
 const termText = ref("");
+
+function onConnect(payload: { session: string; connId: number; name: string }) {
+  activeKind.value = payload.connId ? "ssh" : "local";
+  activeConn.value = payload.connId;
+  activeSession.value = payload.session;
+  tab.value = "terminal";
+}
 
 onMounted(() => {
   const w = window as unknown as Record<string, unknown>;
@@ -50,7 +59,10 @@ onMounted(() => {
 
     <main class="body">
       <aside class="col left" data-region="devices">
-        <DevicesPane :active="activeSession" />
+        <DevicesPane
+          :active="activeSession"
+          @connect="onConnect"
+        />
       </aside>
 
       <section class="col center" data-region="center">
@@ -58,7 +70,13 @@ onMounted(() => {
           <button :class="{ on: tab === 'terminal' }" @click="tab = 'terminal'">终端</button>
           <button :class="{ on: tab === 'record' }" @click="tab = 'record'">记录</button>
         </nav>
-        <TerminalPane v-show="tab === 'terminal'" :session="activeSession" />
+        <TerminalPane
+      v-show="tab === 'terminal'"
+      :key="activeSession"
+      :session="activeSession"
+      :kind="activeKind"
+      :conn-id="activeConn"
+    />
         <RecordPane v-show="tab === 'record'" />
       </section>
 

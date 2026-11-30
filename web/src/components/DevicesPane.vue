@@ -1,28 +1,116 @@
 <script setup lang="ts">
+import { onMounted, ref } from "vue";
+import { call, hasBackend } from "../axon";
+
 defineProps<{ active: string }>();
-const devices = [{ id: "local", name: "本机", kind: "ConPTY / pty", ready: true }];
+const emit = defineEmits<{ (e: "connect", payload: { session: string; connId: number; name: string }): void }>();
+
+interface Profile {
+  id: number;
+  name: string;
+  host: string;
+  port: number;
+  username: string;
+  auth: string;
+  known_hosts: string;
+}
+
+const profiles = ref<Profile[]>([]);
+const error = ref("");
+const formOpen = ref(false);
+const form = ref({ name: "", host: "", port: 22, username: "", auth: "agent", known_hosts: "strict" });
+
+async function refresh() {
+  if (!hasBackend()) return;
+  profiles.value = (await call<Profile[]>("conn", "list")) ?? [];
+}
+
+async function save() {
+  error.value = "";
+  const result = await call<{ ok: boolean; id?: number; error?: string }>("conn", "save", [form.value]);
+  if (!result?.ok) {
+    error.value = result?.error ?? "保存失败";
+    return;
+  }
+  formOpen.value = false;
+  form.value = { name: "", host: "", port: 22, username: "", auth: "agent", known_hosts: "strict" };
+  await refresh();
+}
+
+async function remove(id: number) {
+  await call("conn", "delete", [id]);
+  await refresh();
+}
+
+onMounted(refresh);
+defineExpose({ refresh });
 </script>
 
 <template>
   <div class="pane">
-    <div class="head">设备</div>
+    <div class="head">
+      设备
+      <button class="mini" data-testid="new-conn" @click="formOpen = !formOpen">+</button>
+    </div>
+
+    <form v-if="formOpen" class="form" data-testid="conn-form" @submit.prevent="save">
+      <input v-model="form.name" placeholder="名称" required />
+      <input v-model="form.host" placeholder="主机" required />
+      <div class="row">
+        <input v-model.number="form.port" type="number" min="1" max="65535" />
+        <input v-model="form.username" placeholder="用户名" />
+      </div>
+      <div class="row">
+        <select v-model="form.auth">
+          <option value="agent">SSH agent</option>
+          <option value="key">私钥文件</option>
+          <option value="password">密码</option>
+        </select>
+        <select v-model="form.known_hosts">
+          <option value="strict">严格校验</option>
+          <option value="accept-new">首次信任</option>
+          <option value="off">不校验</option>
+        </select>
+      </div>
+      <p v-if="error" class="err">{{ error }}</p>
+      <button type="submit">保存</button>
+    </form>
+
     <ul class="list">
-      <li v-for="d in devices" :key="d.id" :class="{ on: d.id === active }">
-        <span class="name">{{ d.name }}</span>
-        <span class="kind">{{ d.kind }}</span>
+      <li :class="{ on: active === 'local' }" @click="emit('connect', { session: 'local', connId: 0, name: '本机' })">
+        <span class="name">本机</span>
+        <span class="kind">pty / ConPTY</span>
+      </li>
+      <li
+        v-for="p in profiles"
+        :key="p.id"
+        :class="{ on: active === `ssh-${p.id}` }"
+        @click="emit('connect', { session: `ssh-${p.id}`, connId: p.id, name: p.name })"
+      >
+        <span class="name">{{ p.name }}</span>
+        <span class="kind">{{ p.username }}@{{ p.host }}:{{ p.port }}</span>
+        <button class="del" title="删除" @click.stop="remove(p.id)">×</button>
       </li>
     </ul>
-    <p class="hint">M1 起这里会出现 SSH / 串口 / 数据库连接。</p>
+    <p class="hint">{{ profiles.length ? "点设备开终端；× 删除档案" : "还没有 SSH 连接，点 + 新建" }}</p>
   </div>
 </template>
 
 <style scoped>
 .pane { padding: 10px; display: flex; flex-direction: column; gap: 8px; }
-.head { font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: .08em; }
+.head { font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: .08em; display: flex; justify-content: space-between; }
+.mini { background: #2a3140; color: var(--text); border: 0; border-radius: 4px; width: 20px; height: 20px; cursor: pointer; }
 .list { list-style: none; margin: 0; padding: 0; }
-.list li { display: flex; flex-direction: column; padding: 6px 8px; border-radius: 6px; cursor: default; }
+.list li { position: relative; display: flex; flex-direction: column; padding: 6px 8px; border-radius: 6px; cursor: pointer; }
+.list li:hover { background: #1e232d; }
 .list li.on { background: #232833; }
 .name { color: var(--text); }
 .kind { color: var(--muted); font-size: 11px; }
+.del { position: absolute; right: 6px; top: 6px; background: transparent; border: 0; color: var(--muted); cursor: pointer; }
 .hint { color: var(--muted); font-size: 11px; margin: 4px 2px; }
+.form { display: flex; flex-direction: column; gap: 6px; padding: 8px; background: #1a1e26; border-radius: 6px; }
+.form input, .form select { background: #14161a; border: 1px solid #2a3140; color: var(--text); border-radius: 4px; padding: 4px 6px; min-width: 0; }
+.row { display: flex; gap: 6px; }
+.row > * { flex: 1; }
+.err { color: #f2777a; font-size: 11px; margin: 0; }
 </style>

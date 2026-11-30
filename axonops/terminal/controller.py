@@ -17,13 +17,9 @@ class TerminalController:
     service: TerminalService | None = None
 
     def _get_service(self) -> TerminalService | None:
-        if self.service is None:
-            from axon import AxonEvent
+        from .runtime import service
 
-            self.service = TerminalService(
-                lambda name, args: AxonEvent.dispatch_js_event(WEB, name, list(args))
-            )
-        return self.service
+        return service()
 
     def open(self, session: str, cols: int = 100, rows: int = 30) -> dict[str, Any]:
         service = self._get_service()

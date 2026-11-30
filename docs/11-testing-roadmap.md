@@ -106,7 +106,7 @@ Windows：用 `com0com` 虚拟串口（CI 上跳过，标 `skip(platform)`，与
 | 本地终端 `echo axon-m0` 回显 | PASS，52 字节 / 2 帧 |
 | `.mdoc` 往返 | PASS，内容逐字一致 |
 
-### M1 真设备（2–3 周）
+### M1 真设备（2–3 周）✅
 
 - SSH（密码/密钥/agent）、设备库、会话标签、断线重连；
 - xterm 全功能（搜索、字号、复制粘贴、GBK）；
@@ -114,12 +114,20 @@ Windows：用 `com0com` 虚拟串口（CI 上跳过，标 `skip(platform)`，与
 - 终端适配器接进 RecordHub（`command`/`output`/命令对）；
 - 验收：连真设备改配置，记录里的命令与发送字节逐字节一致。
 
-### M2 记录页完整（2 周）
+### M2 记录页完整（2 周）— 第一片已完成
 
-- 文件树 CRUD + 拖拽 + 模糊搜索；自动保存 + 写前日志 + 版本 diff；
-- 富文本块：command/output/transfer/probe/test-run/error/ai + 通用 JSON 兜底；
-- 全文搜索（FTS5）；
-- 验收：断网/强杀进程后重开，文档与暂存区都能恢复。
+已落地（`feat/m2-record`）：
+
+- 文件树 CRUD（`doc.list/create/open/save/delete`）+ 标题改名 + 删除；
+- TipTap 编辑器（StarterKit），整篇 HTML 存进 `.mdoc` 的 `html` 字段（`blocks` 留给 M0 文本与迁移）；
+- 自动保存（1.2 s 防抖）+ `Ctrl+S` 强制 flush + 状态行「已保存 hh:mm:ss」；
+- 面板间用 `doc:changed` 事件刷新，不互相调用；
+- 验收 `tools/accept_m2.py` **4/4**：树与编辑器在、新建进树、编辑器内容保存后重开一致、删除后消失。
+
+还差：
+
+- 块模型（command/output/transfer/…）+ 传送插件（暂存区 → 富文本）；
+- 拖拽排序、模糊搜索、全文搜索（FTS5）、版本 diff、写前日志恢复。
 
 ### M3 插件体系（2 周）
 

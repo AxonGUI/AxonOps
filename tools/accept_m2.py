@@ -1,0 +1,131 @@
+"""M2 验收：记录页（文件树 + TipTap 编辑 + 保存/重开）。
+
+与 accept_m0 同一套驱动方式（页面里发起 Axon 调用，等结果落 __axResult）。
+"""
+
+from __future__ import annotations
+
+import contextlib
+import os
+import sys
+import time
+from typing import Any
+
+from accept_m0 import Check, _call, _js, _js_raw, _wait
+
+
+def switch_to_record(app: Any, view: Any) -> bool:
+    _js_raw(app, view, "window.__centerTab && window.__centerTab('record')", 2.0)
+    return _wait(app, view, "!!document.querySelector('[data-region=\\'record\\'] .ProseMirror, [data-region=\\'record\\'] .new')", 10.0)
+
+
+def check_ui(app: Any, view: Any) -> Check:
+    ok = switch_to_record(app, view)
+    tree = _js(app, view, "!!document.querySelector('[data-region=\\'record\\'] aside.tree')")
+    return Check("记录页有文件树与编辑器", bool(ok and tree), f"tree={tree}")
+
+
+def check_create(app: Any, view: Any) -> Check:
+    try:
+        created = _call(app, view, "doc", "create", ["M2 巡检"])
+        if not isinstance(created, dict) or not created.get("ok"):
+            return Check("新建记录出现在树里", False, f"create 失败：{created}")
+        doc_id = str(created["id"])
+        # 树是异步刷新的：等它真的出现
+        shown = _wait(
+            app,
+            view,
+            "Array.from(document.querySelectorAll('[data-region=\\'record\\'] .tree .name')).some(e=>e.textContent.includes('M2 巡检'))",
+            15.0,
+        )
+        _call(app, view, "doc", "delete", [doc_id])
+        return Check("新建记录出现在树里", bool(shown), "已出现" if shown else "树里没找到")
+    except Exception as exc:  # noqa: BLE001
+        return Check("新建记录出现在树里", False, f"{exc!r}")
+
+
+def check_edit_and_save(app: Any, view: Any) -> Check:
+    """编辑器里改内容 → flush → 从后端读回，内容必须一致。"""
+    try:
+        created = _call(app, view, "doc", "create", ["M2 编辑"])
+        if not isinstance(created, dict) or not created.get("ok"):
+            return Check("编辑器内容保存后重开一致", False, f"create 失败：{created}")
+        doc_id = str(created["id"])
+        switch_to_record(app, view)
+        _wait(app, view, "typeof window.__recordSet === 'function'", 10.0)
+        _js_raw(app, view, f"window.__recordOpen({doc_id!r})", 2.0)
+        # openDoc 是异步的：等它真的把这条文档挂到编辑器上，再改内容
+        _wait(
+            app,
+            view,
+            f"(window.__recordState && window.__recordState().id) === {doc_id!r}",
+            10.0,
+        )
+        _js_raw(app, view, "window.__recordSet('<p>axon-m2 记录正文</p>')", 2.0)
+        time.sleep(0.2)
+        _js_raw(app, view, "window.__recordFlush && window.__recordFlush()", 2.0)
+        deadline = time.time() + 20
+        saved_html = None
+        while time.time() < deadline:
+            opened = _call(app, view, "doc", "open", [doc_id])
+            if isinstance(opened, dict) and opened.get("ok"):
+                saved_html = opened.get("html")
+                if saved_html and "axon-m2" in saved_html:
+                    break
+            time.sleep(0.2)
+        _call(app, view, "doc", "delete", [doc_id])
+        ok = isinstance(saved_html, str) and "axon-m2 记录正文" in saved_html
+        return Check("编辑器内容保存后重开一致", ok, f"读回 {saved_html!r}")
+    except Exception as exc:  # noqa: BLE001
+        return Check("编辑器内容保存后重开一致", False, f"{exc!r}")
+    finally:
+        with contextlib.suppress(Exception):
+            pass
+
+
+def check_delete(app: Any, view: Any) -> Check:
+    try:
+        created = _call(app, view, "doc", "create", ["M2 待删"])
+        doc_id = str((created or {}).get("id") or "")
+        removed = _call(app, view, "doc", "delete", [doc_id])
+        listed = _call(app, view, "doc", "list", [])
+        gone = not any(str(item.get("id")) == doc_id for item in (listed or []))
+        ok = bool((removed or {}).get("removed")) and gone
+        return Check("删除记录后树里消失", ok, f"removed={removed} gone={gone}")
+    except Exception as exc:  # noqa: BLE001
+        return Check("删除记录后树里消失", False, f"{exc!r}")
+
+
+def main() -> int:
+    for stream in (sys.stdout, sys.stderr):
+        with contextlib.suppress(AttributeError, OSError):
+            stream.reconfigure(encoding="utf-8", errors="replace")  # type: ignore[union-attr]
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    os.environ.setdefault("QTWEBENGINE_DISABLE_SANDBOX", "1")
+    from PySide6.QtWidgets import QApplication
+
+    app = QApplication.instance() or QApplication(sys.argv)
+    import importlib
+
+    view_module = importlib.import_module("axonops.app")
+    view = view_module.main(block=False)
+    deadline = time.time() + 20
+    while time.time() < deadline and not _js(app, view, "!!document.querySelector('[data-region]')", 1.0):
+        app.processEvents()
+        time.sleep(0.05)
+    checks = [
+        check_ui(app, view),
+        check_create(app, view),
+        check_edit_and_save(app, view),
+        check_delete(app, view),
+    ]
+    view.close()
+    for c in checks:
+        print(f"[{'PASS' if c.ok else 'TODO'}] {c.name}" + ("" if c.ok else f"  —— {c.detail}"))
+    done = sum(1 for c in checks if c.ok)
+    print(f"\nM2 进度：{done}/{len(checks)}")
+    return 0 if done == len(checks) else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

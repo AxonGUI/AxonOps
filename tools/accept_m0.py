@@ -11,10 +11,8 @@ import contextlib
 import importlib
 import os
 import sys
-import tempfile
 import time
 from dataclasses import dataclass
-from pathlib import Path
 from typing import Any
 
 
@@ -129,18 +127,25 @@ def check_local_terminal(app: Any, view: Any) -> Check:
 
 
 def check_doc_roundtrip(app: Any, view: Any) -> Check:
-    text = "# M0\n\n新建 → 保存 → 重开\n"
+    html = "<h1>M0</h1><p>新建 → 保存 → 重开</p>"
     try:
-        with tempfile.TemporaryDirectory() as tmp:
-            path = str(Path(tmp) / "m0.mdoc")
-            saved = _call(app, view, "doc", "save", [path, text])
-            if not isinstance(saved, dict) or not saved.get("ok"):
-                return Check(".mdoc 新建 → 保存 → 重开一致", False, f"save 失败：{saved}")
-            loaded = _call(app, view, "doc", "load", [saved["path"]])
-            if not isinstance(loaded, dict) or not loaded.get("ok"):
-                return Check(".mdoc 新建 → 保存 → 重开一致", False, f"load 失败：{loaded}")
-            same = loaded.get("text") == text
-            return Check(".mdoc 新建 → 保存 → 重开一致", bool(same), "内容一致" if same else f"不一致：{loaded.get('text')!r}")
+        created = _call(app, view, "doc", "create", ["M0 记录"])
+        if not isinstance(created, dict) or not created.get("ok"):
+            return Check(".mdoc 新建 → 保存 → 重开一致", False, f"create 失败：{created}")
+        doc_id = str(created["id"])
+        saved = _call(app, view, "doc", "save", [doc_id, "M0 记录", html])
+        if not isinstance(saved, dict) or not saved.get("ok"):
+            return Check(".mdoc 新建 → 保存 → 重开一致", False, f"save 失败：{saved}")
+        loaded = _call(app, view, "doc", "open", [doc_id])
+        if not isinstance(loaded, dict) or not loaded.get("ok"):
+            return Check(".mdoc 新建 → 保存 → 重开一致", False, f"open 失败：{loaded}")
+        same = loaded.get("html") == html
+        _call(app, view, "doc", "delete", [doc_id])
+        return Check(
+            ".mdoc 新建 → 保存 → 重开一致",
+            bool(same),
+            "内容一致" if same else f"不一致：{loaded.get('html')!r}",
+        )
     except Exception as exc:  # noqa: BLE001
         return Check(".mdoc 新建 → 保存 → 重开一致", False, f"{exc!r}")
 

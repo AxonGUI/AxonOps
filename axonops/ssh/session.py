@@ -12,10 +12,29 @@ import contextlib
 import queue
 import sys
 import threading
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
 import asyncssh
+
+# 导入期就在主线程把 concurrent.futures 钉死（见 _warm_executor 的注释）。
+# 用 from-import 才能强制解析出真模块：3.15 上 `concurrent.futures` 本身可能是懒加载代理。
+with contextlib.suppress(Exception):
+    ThreadPoolExecutor(max_workers=1).shutdown(wait=False)
+
+_EXECUTOR_WARMED = False
+
+
+def _warm_executor() -> None:
+    """Python 3.15 的惰性导入坑：`ThreadPoolExecutor` 若第一次在后台线程里被取到，
+    拿到的是 lazy_import 对象而不是类（asyncssh 建连接时就在后台线程里用）。
+    在主线程先建一个再关掉，把模块钉死。"""
+    global _EXECUTOR_WARMED
+    if _EXECUTOR_WARMED:
+        return
+    _EXECUTOR_WARMED = True
+    ThreadPoolExecutor(max_workers=1).shutdown(wait=False)
 
 from ..terminal.backend import Backend
 
@@ -74,6 +93,7 @@ class SshBackend(Backend):
         self.connect_timeout = connect_timeout
 
         self._queue: queue.Queue[object] = queue.Queue()
+        _warm_executor()
         if sys.platform == "win32":
             # Proactor 的 close() 在非创建线程里会卡死在 _poll（CI 实测 600s）；
             # SSH 只用 socket，不需要 proactor，换 Selector 更稳、也更好关。

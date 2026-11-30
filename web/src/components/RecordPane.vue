@@ -3,6 +3,7 @@ import { EditorContent, useEditor } from "@tiptap/vue-3";
 import StarterKit from "@tiptap/starter-kit";
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { call, on } from "../axon";
+import { clearStaged, staging, takeStaged } from "../staging";
 
 type DocItem = { id: string; title: string; updated: string };
 
@@ -88,6 +89,21 @@ async function removeDoc(id: string, event: MouseEvent) {
   await refresh();
 }
 
+function escapeHtml(text: string): string {
+  return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
+
+/** 传送：把暂存区里的片段按顺序插到光标处（代码块），然后清空暂存区。 */
+function insertStaged() {
+  if (!editor.value || !staging.items.length) return;
+  const html = staging.items
+    .map((item) => `<pre><code>${escapeHtml(item.text)}</code></pre>`)
+    .join("");
+  editor.value.chain().focus().insertContent(html).run();
+  clearStaged();
+  schedule();
+}
+
 function onKeydown(event: KeyboardEvent) {
   if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "s") {
     event.preventDefault();
@@ -107,6 +123,8 @@ onMounted(() => {
   w.__recordSet = (html: string) => editor.value?.commands.setContent(html, { emitUpdate: true });
   w.__recordFlush = () => flush();
   w.__recordOpen = (id: string) => openDoc(id);
+  w.__recordInsertStaged = () => insertStaged();
+  w.__stagedCount = () => staging.items.length;
   w.__recordState = () => ({ id: currentId.value, title: title.value, status: status.value });
 });
 
@@ -139,6 +157,11 @@ onBeforeUnmount(() => {
       <input v-if="currentId" v-model="title" class="title" placeholder="标题" />
       <EditorContent v-if="currentId && editor" :editor="editor" class="body" />
       <p v-else class="hint">左侧新建或选择一条记录</p>
+      <div v-if="staging.items.length" class="staging" data-region="staging">
+        <span class="muted">暂存 {{ staging.items.length }} 段</span>
+        <button @click="insertStaged">传送到记录</button>
+        <button class="quiet" @click="clearStaged">丢弃</button>
+      </div>
       <footer class="status">
         <span>{{ status }}</span>
         <button :disabled="!dirty" @click="flush">保存 (Ctrl+S)</button>
@@ -234,6 +257,21 @@ onBeforeUnmount(() => {
   background: #1a1a1f;
   padding: 1px 4px;
   border-radius: 3px;
+}
+.staging {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border-top: 1px solid #1c1c20;
+  padding: 6px 12px;
+  font-size: 12px;
+  color: #c9c9d4;
+}
+.staging .muted {
+  color: #8b949e;
+}
+.staging .quiet {
+  background: transparent;
 }
 .status {
   display: flex;

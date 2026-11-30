@@ -5,6 +5,7 @@ import DevicesPane from "./components/DevicesPane.vue";
 import RecordPane from "./components/RecordPane.vue";
 import TerminalPane from "./components/TerminalPane.vue";
 import { call, decodeChunk, on } from "./axon";
+import { stage } from "./staging";
 
 type CenterTab = "terminal" | "record";
 const tab = ref<CenterTab>("terminal");
@@ -41,6 +42,11 @@ onMounted(() => {
     } catch (error) {
       w.__axResult = { done: true, ok: false, error: String(error) };
     }
+  };
+  // 验收与快捷键都走这个入口：把当前终端里选中的文本（或最近输出）放进暂存区
+  w.__stage = (kind: string, text: string) => {
+    stage(kind as "command" | "output" | "note", String(text));
+    return true;
   };
   on("transfer:progress", (session, done, total) => {
     const list = transfers.value.filter((t) => t.session !== session);

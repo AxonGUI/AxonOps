@@ -11,8 +11,10 @@ import contextlib
 import importlib
 import os
 import sys
+import tempfile
 import time
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
 
@@ -21,6 +23,18 @@ class Check:
     name: str
     ok: bool
     detail: str
+
+
+def isolated_home(prefix: str) -> Path:
+    """给这个验收脚本一个干净的数据目录。
+
+    **别依赖外部 `AXONOPS_HOME`**：CI 里几个验收共用一个 runner.temp 时，前一个脚本
+    留下的 `ai_settings.enabled=1` 会让后一个「默认关」的断言静默失效（本地跑更糟——
+    会直接用开发者真实的 ~/.local/share/AxonOps）。这里一律新建。
+    """
+    home = Path(tempfile.mkdtemp(prefix=f"axonops-{prefix}-"))
+    os.environ["AXONOPS_HOME"] = str(home)
+    return home
 
 
 def _js(app: Any, view: Any, script: str, timeout: float = 8.0) -> Any:

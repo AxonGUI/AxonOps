@@ -130,7 +130,7 @@ Windows：用 `com0com` 虚拟串口（CI 上跳过，标 `skip(platform)`，与
 
 还差：
 
-- ~~块模型~~（已落第一版：`web/src/axonBlock.ts`，`pre[data-kind]` 四种 kind，左色条区分；插件注册渲染器仍未做）；
+- ~~块模型~~（已落：`web/src/axonBlock.ts`，`pre[data-kind]` 四种 kind + 插件渲染器接管外观）；
 - 版本历史与 diff 已落地（`doc.versions/diff/restore`，最多 30 版，恢复本身也进历史）；
   拖拽重排（`draggable` + 手柄 + 同一条重排逻辑的按钮入口）已落地；块级模糊搜索仍未做。
   FTS5 检索与写前日志恢复已落地。
@@ -138,8 +138,11 @@ Windows：用 `com0com` 虚拟串口（CI 上跳过，标 `skip(platform)`，与
 ### M3 插件体系（2 周）✅
 
 - `plugin.json` + 权限 + 生命周期；Python 与 Web 两侧 API 冻结到 `apiVersion: 1`；
-- 示例插件：华为流量配置面板 + 对应记录块 + AI 工具；
-- 验收：不改主程序，只加一个插件目录，面板与记录块都出现。
+- 扩展点三类都可用：动作按钮（`ctx.registerAction`）、块外观（`AxonOps.registerRichBlock`）、
+  插件面板（`AxonOps.registerPanel`，容器归宿主、内容归插件）；
+- 示例插件：华为流量配置（动作 + 记录块）、`pretty-note`（块外观）、`hello-panel`（面板）；
+- 验收：不改主程序，只加一个插件目录，按钮/块/面板三样都能出现在界面上
+  （`accept_plugin_renderer.py`、`accept_plugin_panel.py`）。
 
 ### M4 自动化（2 周）✅
 

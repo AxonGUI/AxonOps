@@ -21,6 +21,9 @@ if str(Path(__file__).resolve().parent.parent) not in sys.path:
 
 import asyncssh
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from accept_m0 import isolated_home
+
 CHECKS: list[dict[str, Any]] = []
 
 
@@ -235,7 +238,7 @@ def main() -> int:
     import concurrent.futures
 
     concurrent.futures.ThreadPoolExecutor(max_workers=1).shutdown()
-    home = Path(os.environ["AXONOPS_HOME"])
+    home = isolated_home("m1")
     # known_hosts 跟随 OpenSSH（~/.ssh/known_hosts）：验收把 HOME 指到临时目录，
     # 别往真实的 ~/.ssh 里写测试主机。
     os.environ["HOME"] = str(home)

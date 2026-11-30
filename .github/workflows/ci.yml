@@ -92,6 +92,9 @@ jobs:
       - name: 插件渲染器验收
         run: uv run python tools/accept_plugin_renderer.py
 
+      - name: 插件面板验收
+        run: uv run python tools/accept_plugin_panel.py
+
       - name: 记录块重排验收
         run: uv run python tools/accept_record_reorder.py
 
@@ -120,19 +123,16 @@ jobs:
         env:
           QTWEBENGINE_DISABLE_SANDBOX: "1"
           AXONOPS_TEST_HOOKS: "1"
-          AXONOPS_HOME: ${{ runner.temp }}/axonops-runcenter
         shell: bash
         run: uv run python tools/accept_run_center.py
       - name: M1 验收（SSH 档案 + 真会话回显）
         env:
           QTWEBENGINE_DISABLE_SANDBOX: "1"
-          AXONOPS_HOME: ${{ runner.temp }}/axonops-m1
         shell: bash
         run: uv run python tools/accept_m1.py
       - name: M2 验收（记录页：文件树 + 编辑器 + 保存/重开）
         env:
           QTWEBENGINE_DISABLE_SANDBOX: "1"
-          AXONOPS_HOME: ${{ runner.temp }}/axonops-m2
         shell: bash
         run: uv run python tools/accept_m2.py
 

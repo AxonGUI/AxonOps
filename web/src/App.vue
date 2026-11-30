@@ -2,7 +2,9 @@
 import { onMounted, ref, watch } from "vue";
 import AiPane from "./components/AiPane.vue";
 import ToolDrawer from "./components/ToolDrawer.vue";
+import PluginPanelDock from "./components/PluginPanelDock.vue";
 import { installRichBlocksBridge } from "./richBlocks";
+import { installPluginPanelsBridge, listPanels } from "./pluginPanels";
 import DevicesPane from "./components/DevicesPane.vue";
 import RecordPane from "./components/RecordPane.vue";
 import RunDrawer from "./components/RunDrawer.vue";
@@ -25,6 +27,12 @@ const activeConn = ref(0);
 const termText = ref("");
 const runCenter = ref<{ show: () => void } | null>(null);
 const toolbox = ref<{ show: () => void } | null>(null);
+const panelDock = ref<{ show: (id?: string) => void; hide: () => void } | null>(null);
+/** 有面板才显示入口：没有插件注册面板时不该多一个点不出东西的按钮。 */
+const panelCount = ref(0);
+const syncPanelCount = (): void => {
+  panelCount.value = listPanels().length;
+};
 const runningCount = ref(0);
 
 type Transfer = { session: string; done: number; total: number };
@@ -62,8 +70,16 @@ async function loadPluginRenderers(): Promise<void> {
 
 onMounted(() => {
   installRichBlocksBridge();
+  installPluginPanelsBridge();
+  syncPanelCount();
+  window.addEventListener("axonops:panels-changed", syncPanelCount);
   void loadPluginRenderers();
   const w = window as unknown as Record<string, unknown>;
+  w.__openPluginPanels = (panelId?: string) => {
+    panelDock.value?.show(panelId);
+    return listPanels().map((p) => p.id);
+  };
+  w.__pluginPanels = () => listPanels();
   w.__termText = "";
   w.__centerTab = (value: CenterTab) => {
     tab.value = value;
@@ -192,6 +208,14 @@ onMounted(() => {
       <span class="dot" /> {{ activeSession }} · UTF-8
       <span class="spacer" />
       <button class="ghost" data-testid="btn-toolbox" @click="toolbox?.show()">工具箱</button>
+      <button
+        v-if="panelCount > 0"
+        class="ghost"
+        data-testid="btn-plugin-panels"
+        @click="panelDock?.show()"
+      >
+        插件面板 · {{ panelCount }}
+      </button>
       <button class="ghost" data-testid="btn-run-center" @click="runCenter?.show()">
         运行中心 · {{ runningCount }} 个运行中
       </button>
@@ -199,6 +223,7 @@ onMounted(() => {
     </footer>
     <RunDrawer ref="runCenter" />
     <ToolDrawer ref="toolbox" />
+    <PluginPanelDock ref="panelDock" />
   </div>
 </template>
 

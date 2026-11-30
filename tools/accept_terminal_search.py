@@ -17,7 +17,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from accept_m0 import _call, _js, _js_raw, _wait
+from accept_m0 import _call, _js, _js_raw, _wait, isolated_home
 
 MARKER = "AXONOPS-SEARCH-7319"
 GBK_BYTES = bytes([0xD6, 0xD0, 0xCE, 0xC4])  # 「中文」
@@ -25,6 +25,7 @@ SESSION = "local"
 
 
 def main() -> int:
+    isolated_home("terminal_search")
     for stream in (sys.stdout, sys.stderr):
         with contextlib.suppress(AttributeError, OSError):
             stream.reconfigure(encoding="utf-8", errors="replace")  # type: ignore[union-attr]

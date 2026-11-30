@@ -11,7 +11,7 @@ import sys
 import time
 from typing import Any
 
-from accept_m0 import Check, _call, _js, _js_raw, _wait
+from accept_m0 import Check, _call, _js, _js_raw, _wait, isolated_home
 
 
 def switch_to_record(app: Any, view: Any) -> bool:
@@ -153,7 +153,7 @@ def check_plugin(app: Any, view: Any) -> Check:
         import os
         from pathlib import Path
 
-        home = Path(os.environ.get("AXONOPS_HOME", ""))
+        home = Path(os.environ["AXONOPS_HOME"])
         folder = home / "plugins" / "demo"
         folder.mkdir(parents=True, exist_ok=True)
         (folder / "plugin.json").write_text(
@@ -210,7 +210,7 @@ def check_plugin_install(app: Any, view: Any) -> Check:
         import zipfile
         from pathlib import Path
 
-        home = Path(os.environ.get("AXONOPS_HOME", ""))
+        home = Path(os.environ["AXONOPS_HOME"])
         archive = home / "installed.zip"
         with zipfile.ZipFile(archive, "w") as bundle:
             bundle.writestr(
@@ -248,7 +248,7 @@ def check_plugin_actions(app: Any, view: Any) -> Check:
         import shutil
         from pathlib import Path
 
-        home = Path(os.environ.get("AXONOPS_HOME", ""))
+        home = Path(os.environ["AXONOPS_HOME"])
         folder = home / "plugins" / "hello"
         folder.mkdir(parents=True, exist_ok=True)
         (folder / "plugin.json").write_text(
@@ -298,7 +298,7 @@ def check_scripts(app: Any, view: Any) -> Check:
         import os
         from pathlib import Path
 
-        home = Path(os.environ.get("AXONOPS_HOME", ""))
+        home = Path(os.environ["AXONOPS_HOME"])
         folder = home / "scripts"
         folder.mkdir(parents=True, exist_ok=True)
         (folder / "demo.py").write_text(
@@ -457,6 +457,7 @@ def check_delete(app: Any, view: Any) -> Check:
 
 
 def main() -> int:
+    isolated_home("m2")
     for stream in (sys.stdout, sys.stderr):
         with contextlib.suppress(AttributeError, OSError):
             stream.reconfigure(encoding="utf-8", errors="replace")  # type: ignore[union-attr]

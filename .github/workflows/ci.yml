@@ -95,6 +95,13 @@ jobs:
           AXONOPS_TEST_HOOKS: "1"
         shell: bash
         run: uv run python tools/accept_terminal_search.py
+      - name: 运行中心验收（真子进程 + 抽屉 + 取消）
+        env:
+          QTWEBENGINE_DISABLE_SANDBOX: "1"
+          AXONOPS_TEST_HOOKS: "1"
+          AXONOPS_HOME: ${{ runner.temp }}/axonops-runcenter
+        shell: bash
+        run: uv run python tools/accept_run_center.py
       - name: M1 验收（SSH 档案 + 真会话回显）
         env:
           QTWEBENGINE_DISABLE_SANDBOX: "1"

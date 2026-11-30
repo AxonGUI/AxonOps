@@ -66,10 +66,11 @@ class RecordHub:
     def flush(self, ids: list[str] | None = None, *, mode: FlushMode = "all") -> FlushResult: ...
     def discard(self, ids: list[str]) -> None: ...
 
+
 class FlushMode(StrEnum):
-    ALL = "all"          # 暂存区全部
-    UNSEEN = "unseen"    # 只看过页面但没发送的
-    SELECTED = "selected" # 用户在暂存列表里勾的
+    ALL = "all"  # 暂存区全部
+    UNSEEN = "unseen"  # 只看过页面但没发送的
+    SELECTED = "selected"  # 用户在暂存列表里勾的
 ```
 
 ### 采集适配器（每个功能一个）
@@ -78,14 +79,14 @@ class FlushMode(StrEnum):
 @host.record_adapter("terminal")
 class TerminalAdapter:
     def attach(self, hub: RecordHub, sessions: SessionHub) -> None:
-        sessions.on_command(self._on_command)   # 用户回车
-        sessions.on_output(self._on_output)     # 设备返回（按块聚合）
+        sessions.on_command(self._on_command)  # 用户回车
+        sessions.on_output(self._on_output)  # 设备返回（按块聚合）
 
     def _on_command(self, session, line: str) -> None:
         hub.emit(OperationEvent(kind="command", origin=session.origin, payload={"text": line}))
 
     def _on_output(self, session, chunk: str) -> None:
-        hub.merge_into_last_output(session.id, chunk)   # 合并到上一条 command 的输出里
+        hub.merge_into_last_output(session.id, chunk)  # 合并到上一条 command 的输出里
 ```
 
 内建适配器：`terminal`（命令/输出）、`transfer`（SFTP）、`automation`（测试）、

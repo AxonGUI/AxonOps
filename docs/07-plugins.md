@@ -38,9 +38,9 @@ plugins/huawei-traffic/
 
 ```python
 def activate(host: PluginHost) -> None:
-    host.register_device_profile("huawei-vrp", HuaweiProfile())      # 提示符、编码、危险命令
-    host.register_command("traffic.plan", plan_traffic)              # 命令面板可执行
-    host.register_panel_data("traffic", collect_traffic)             # 面板拿数据
+    host.register_device_profile("huawei-vrp", HuaweiProfile())  # 提示符、编码、危险命令
+    host.register_command("traffic.plan", plan_traffic)  # 命令面板可执行
+    host.register_panel_data("traffic", collect_traffic)  # 面板拿数据
     host.register_ai_tool("traffic.plan", schema=PlanIn, handler=plan_traffic, danger=False)
     host.register_rich_kind("traffic-policy", title="流量策略变更")
 ```
@@ -116,10 +116,12 @@ export function activate(ctx) {
 ```python
 from axonops.plugin_api import PluginHost
 
+
 async def collect_traffic(host, device_id: str) -> dict:
     session = await host.sessions.open(device_id)
     out = await session.run("display interface | include rate")
     return {"raw": out, "rows": parse_rate(out)}
+
 
 def plan_traffic(host, args: dict) -> dict:
     cmds = [

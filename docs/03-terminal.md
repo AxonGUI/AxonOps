@@ -10,9 +10,10 @@ class Session(Protocol):
     state: Literal["connecting", "ready", "closed", "error"]
 
     async def open(self) -> None: ...
-    async def write(self, data: str) -> None: ...      # 终端按键
+    async def write(self, data: str) -> None: ...  # 终端按键
     async def resize(self, cols: int, rows: int) -> None: ...
     async def close(self) -> None: ...
+
     # 输出通过回调：on_data(bytes) -> 由 SessionHub 分片推给前端
 ```
 
@@ -71,8 +72,8 @@ Store 是「状态同步」语义（最后一次写赢），终端是「流」�
 ## 会话能力（每个会话都能被插件扩展）
 
 ```python
-host.register_session_hook("after_write", my_hook)   # 发出前/后拦截，可改/可审计
-host.register_session_hook("on_output", my_hook)     # 输出旁路（告警、高亮、统计）
+host.register_session_hook("after_write", my_hook)  # 发出前/后拦截，可改/可审计
+host.register_session_hook("on_output", my_hook)  # 输出旁路（告警、高亮、统计）
 ```
 
 用途举例：华为设备的「危险命令二次确认」（看到 `reset`/`undo`/`save` 时先问一句）、

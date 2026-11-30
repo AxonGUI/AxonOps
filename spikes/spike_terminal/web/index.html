@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <title>AxonOps 终端探针</title>
+    <style>
+      body { margin: 0; font: 13px/1.35 ui-monospace, Consolas, monospace; background: #0b0e14; color: #d7dae0; }
+      #out { margin: 0; padding: 8px; white-space: pre-wrap; word-break: break-all; height: 90vh; overflow: auto; }
+    </style>
+  </head>
+  <body>
+    <pre id="out">booting…</pre>
+    <script src="axon.bundle.js"></script>
+    <script>
+      (function () {
+        const LIB = window.AxonLib || window.axon;
+        const { AxonInit, AxonCall, AxonEvent } = LIB;
+        const out = document.getElementById("out");
+        const decoder = new TextDecoder("utf-8", { fatal: false });
+
+        const stats = { chunks: 0, bytes: 0, text: "", ready: false, error: null, errors: 0 };
+        window.__stats = () => JSON.stringify({ ...stats, text: stats.text.slice(-4000) });
+        window.__reset = () => { stats.chunks = 0; stats.bytes = 0; stats.text = ""; out.textContent = ""; };
+
+        // Python → JS：PTY 输出以 base64 分片送过来
+        AxonEvent.addListener("term:data", (b64) => {
+          try {
+          const raw = atob(b64);
+          const bytes = new Uint8Array(raw.length);
+          for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
+          stats.chunks += 1;
+          stats.bytes += bytes.length;
+          const text = decoder.decode(bytes, { stream: true });
+          stats.text += text;
+          out.textContent += text;
+          if (text.length) out.scrollTop = out.scrollHeight;
+          } catch (e) { stats.errors = (stats.errors || 0) + 1; stats.lastError = String(e); }
+        });
+
+        // JS → PY：按键（含 Ctrl 组合）原样交给后端；后端决定发什么字节
+        window.addEventListener("keydown", (ev) => {
+          const key = ev.ctrlKey && ev.key.length === 1 ? `Ctrl+${ev.key.toUpperCase()}` : ev.key;
+          if (key === "F5") return;
+          ev.preventDefault();
+          AxonCall.call({ controller_id: "terminal", func: "key", args: [key] }).catch(() => {});
+        });
+
+        AxonInit()
+          .then(() => { stats.ready = true; out.textContent = ""; })
+          .catch((e) => { stats.error = String(e); out.textContent = "init failed: " + e; });
+      })();
+    </script>
+  </body>
+</html>

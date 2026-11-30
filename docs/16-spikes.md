@@ -25,13 +25,56 @@
 **对 M1 的意义**：集成测试不需要网络、不需要真交换机、不需要 root；设备命令集写成
 Python 类即可。M1 的 `fixtures/device.py` 直接把这个脚本泛化。
 
-## 待跑：本地终端 × Axon × Windows
+## 已跑：本地终端 × Axon 通道（Linux pty，2026-11-30）
 
-要验证：ConPTY 的字节流经 Axon 通道送到 xterm.js 是否满足（`vim` 全屏、`ping` 的 Ctrl+C、
-resize、中文不乱码、大输出不卡）。
+脚本 `spikes/spike_terminal/spike.py`，页面 `spikes/spike_terminal/web/index.html`。
+页面不做终端仿真（渲染是 xterm 的事），只验数据通路：
 
-本机（Linux）只能先验 POSIX `pty` 版本；Windows 版本需要在 win-axon 虚机上跑，
-结论写回本节。判据：`vim` 能进能出、`Ctrl+C` 能中断、`top` 刷新正常、8MB 输出不崩。
+- Python → JS：`AxonEvent.dispatch_js_event`，base64 分片，16ms 合帧，每帧上限 32KB；
+- JS → PY：控制器方法 `terminal.key(key)`（`Ctrl+C` → `0x03`，方向键 → `ESC[A` 等）。
+
+**读数（Python 3.12.15 / PySide6 6.11.1 / offscreen，100×30 PTY）**
+
+| 检查 | 结果 | 说明 |
+| --- | --- | --- |
+| 通道就绪 | PASS | `AxonInit()` 完成 |
+| 命令回显 | PASS | `echo axon-ok` 原样回来（含 bash 的 bracketed-paste 转义 `\x1b[?2004l`） |
+| PTY 语义 | PASS | `sys.stdin.isatty() and sys.stdout.isatty()` → `True`（不是管道） |
+| Ctrl+C | PASS | `time.sleep(30)` 被打断，回显 `^C` + `KeyboardInterrupt` |
+| 2MB 输出 | PASS | 1.91MB / 4.88s = **0.39MB/s**，69 帧（32KB/帧，16ms 合帧） |
+| resize | PASS | `TIOCSWINSZ` 120×40，不崩 |
+
+**分片大小对吞吐的影响**（同一通道，直接发事件，不经过 PTY）
+
+| 分片 | 同步开销 | 端到端 |
+| --- | --- | --- |
+| 1 KB × 20 | 0.1ms/次 | 0.46MB/s |
+| 32 KB × 20 | 0.1ms/次 | **1.23MB/s** |
+| 256 KB × 20 | 0.4ms/次 | 30s 内只收到 0.67MB（**卡住**，不要用） |
+
+**结论**：终端数据通路可用，**每帧 32KB + 16ms 合帧**定为默认值；256KB 一次性下发会卡死，
+必须分片（这与 04 里「传输块 256KB」是两回事：那是 SFTP 的块，不是通道的单条消息上限，
+SFTP 走的是 `axon://` 资产 + Python 侧自己切块）。
+
+### Windows ConPTY（CI windows-latest，2026-11-30）
+
+同一脚本，`WinConPty` 走 pywinpty 3.1.2 的 `PTY.read(blocking=False)`，起 `cmd.exe`：
+
+| 检查 | 结果 | 说明 |
+| --- | --- | --- |
+| 命令回显 | PASS | `echo axon-ok` 回来（cmd 会先回显命令行本身） |
+| PTY 语义 | PASS | `isatty` → `True`（ConPTY 生效，不是管道） |
+| Ctrl+C | **SKIP** | 写 `0x03` **没有**触发 `CTRL_C_EVENT`：CI 实测 13.7s 后 shell 仍无响应。待 win-axon 真机复核（可能是 pywinpty 该版本不转译控制字符，或需要 `GenerateConsoleCtrlEvent`） |
+| 2MB 输出 | PASS | 1.91MB / 5.59s = **0.34MB/s**，68 帧 |
+| resize | PASS | 120×40，不崩 |
+
+**结论**：Windows 侧数据通路成立（回显、isatty、吞吐、resize 全过），唯一未闭环的是 Ctrl+C
+的语义。这条必须在 M1 之前解决——终端里不能中断等于不能用。两个候选方案：① 用
+`GenerateConsoleCtrlEvent(CTRL_C_EVENT, 0)`（需要进程组句柄，ConPTY 下可行）；② winpty 换成
+`pywinpty` 的 `PTY.write` + `` 之外的控制通道。**已标 SKIP，不当作通过。**
+
+**还没验的**：`vim`/`top` 这类全屏 TUI 的真实刷新（依赖 xterm 渲染，本探针不画终端）、
+中文输入法、8MB 级输出、Windows 下 Ctrl+C（见上）。
 
 ## 待跑：TipTap 自定义块往返与性能
 

@@ -9,10 +9,8 @@
 from __future__ import annotations
 
 import asyncio
-import os
 import socket
 import sys
-from pathlib import Path
 
 import asyncssh
 
@@ -65,7 +63,7 @@ class FakeDeviceSession(asyncssh.SSHServerSession):
             self._chan.write("\r\n")
             self._chan.close()
         else:
-            self._chan.write(f"\r\nError: Unrecognized command found at '^' position.\r\n<S5735>")
+            self._chan.write("\r\nError: Unrecognized command found at '^' position.\r\n<S5735>")
 
 
 class FakeDeviceServer(asyncssh.SSHServer):
@@ -108,7 +106,11 @@ async def run() -> dict[str, object]:
     )
 
     # 一个本地 HTTP 服务，用来验证 direct-tcpip 转发
-    web = await asyncio.start_server(lambda r, w: (w.write(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok"), w.close()), "127.0.0.1", 0)
+    web = await asyncio.start_server(
+        lambda r, w: (w.write(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok"), w.close()),
+        "127.0.0.1",
+        0,
+    )
     web_port = web.sockets[0].getsockname()[1]
 
     result: dict[str, object] = {}

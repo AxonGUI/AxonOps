@@ -8,3 +8,9 @@ runs/
 node_modules/
 web/dist/
 *.log
+
+# spike 用的浏览器包（CI 里从 npm 取 axon-gui 的 dist 生成，不入库）
+spikes/spike_terminal/web/axon.bundle.js
+*.egg-info/
+axonops.egg-info/
+spike-terminal.json

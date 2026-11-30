@@ -1,9 +1,0 @@
-axon-gui>=5.8.2
-
-[dev]
-asyncssh>=2.21
-jsonschema>=4.24
-pytest>=8.4
-pytest-asyncio>=1.1
-ruff>=0.14
-mypy>=1.18

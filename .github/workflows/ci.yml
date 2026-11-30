@@ -50,3 +50,54 @@ jobs:
           python-version: "3.12"
       - run: uv sync --extra dev
       - run: .venv/Scripts/python tools/accept_m0.py
+
+  # 终端探针：PTY/ConPTY → Axon 通道 → 页面（Linux 用 pty，Windows 用 ConPTY/winpty）
+  spike-terminal:
+    name: 终端探针（${{ matrix.os }}）
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+      - uses: astral-sh/setup-uv@v10.4.0
+        with:
+          python-version: "3.12"
+      - run: uv sync --extra dev --extra winpty
+      - name: 准备前端包（npm 的 axon-gui 里有 UMD 构建）
+        shell: bash
+        run: |
+          npm pack axon-gui@1.5.0 --silent
+          tar -xzf axon-gui-1.5.0.tgz
+          cp package/dist/axon.umd.cjs spikes/spike_terminal/web/axon.bundle.js
+      - name: Linux 依赖
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends \
+            libegl1 libxkbfile1 libxkbcommon0 libdbus-1-3 libfontconfig1 libnss3 \
+            libglib2.0-0 libxcomposite1 libxdamage1 libxrandr2 libxtst6 libasound2 \
+            libxshmfence1 libxcb-cursor0 fonts-noto-cjk xvfb
+      - name: 跑探针
+        shell: bash
+        env:
+          # Linux 用 offscreen：探针验的是数据通路，不需要真窗口；
+          # xcb 插件在 runner 上缺库（libxcb-cursor0 装了仍加载失败），不值得为它调环境
+          QT_QPA_PLATFORM: ${{ runner.os == 'Linux' && 'offscreen' || 'windows' }}
+          PYTHONIOENCODING: utf-8
+        run: |
+          if [ "$RUNNER_OS" = "Linux" ]; then
+            xvfb-run -a .venv/bin/python spikes/spike_terminal/spike.py --json spike-terminal.json
+          else
+            .venv/Scripts/python spikes/spike_terminal/spike.py --json spike-terminal.json
+          fi
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: spike-terminal-${{ matrix.os }}
+          path: spike-terminal.json
+          if-no-files-found: warn

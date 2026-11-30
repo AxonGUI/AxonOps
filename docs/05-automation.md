@@ -55,9 +55,10 @@ pytestmark = pytest.mark.axon(
     },
 )
 
+
 def test_uptime(device, min_days, expect_model):
     out = device.run("display version")
-    days = parse_uptime_days(out)            # 用户自己的解析
+    days = parse_uptime_days(out)  # 用户自己的解析
     assert days >= min_days, f"运行 {days} 天 < {min_days}"
     if expect_model:
         assert expect_model in out
@@ -73,8 +74,8 @@ def test_uptime(device, min_days, expect_model):
 
 ```python
 class RunSpec:
-    script: str          # automation/test_*.py
-    devices: list[str]   # 设备 id 列表 → 每个设备一份 session，由 fixture 取
+    script: str  # automation/test_*.py
+    devices: list[str]  # 设备 id 列表 → 每个设备一份 session，由 fixture 取
     params: dict
     timeout_s: int = 600
 ```

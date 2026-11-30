@@ -10,13 +10,13 @@ from typing_extensions import TypedDict
 
 class Session(TypedDict, closed=True):
     id: str
-    protocol: Literal["ssh", "telnet", "serial", "local"]
+    protocol: Literal['ssh', 'telnet', 'serial', 'local']
     device_id: NotRequired[str | None]
     title: NotRequired[str]
 
 
 class Actor(TypedDict, closed=True):
-    type: Literal["human", "automation", "ai", "plugin"]
+    type: Literal['human', 'automation', 'ai', 'plugin']
     id: NotRequired[str | None]
     name: NotRequired[str | None]
 

@@ -10,6 +10,11 @@ from typing_extensions import TypedDict
 
 class Entry(TypedDict, closed=True):
     python: str
+    web: NotRequired[str]
+
+
+class Entry1(TypedDict, closed=True):
+    python: NotRequired[str]
     web: str
 
 
@@ -27,7 +32,7 @@ class RichBlock(TypedDict):
 class AiTool(TypedDict):
     name: str
     description: str
-    risk: Literal["read", "write", "destructive"]
+    risk: Literal['read', 'write', 'destructive']
     defaultEnabled: NotRequired[bool]
 
 
@@ -44,6 +49,9 @@ class Contributes(TypedDict, closed=True):
     commands: NotRequired[list[Command]]
 
 
+type Permission = str
+
+
 class PluginJson(TypedDict, closed=True):
     id: str
     name: str
@@ -52,6 +60,6 @@ class PluginJson(TypedDict, closed=True):
     description: NotRequired[str]
     author: NotRequired[str]
     license: NotRequired[str]
-    entry: NotRequired[Entry]
+    entry: NotRequired[Entry | Entry1]
     contributes: Contributes
-    permissions: NotRequired[list[Literal["network", "filesystem", "process", "secrets", "ai"]]]
+    permissions: NotRequired[list[Permission]]

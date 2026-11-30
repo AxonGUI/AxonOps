@@ -4,39 +4,99 @@
   "title": "plugin.json",
   "description": "插件清单。声明式：主程序不认识插件内部，只按 contributes 装载。",
   "type": "object",
-  "required": ["id", "name", "version", "api", "contributes"],
+  "required": [
+    "id",
+    "name",
+    "version",
+    "api",
+    "contributes"
+  ],
   "additionalProperties": false,
   "properties": {
-    "id": {"type": "string", "pattern": "^[a-z][a-z0-9-]*$", "maxLength": 40},
-    "name": {"type": "string", "minLength": 1, "maxLength": 60},
-    "version": {"type": "string", "pattern": "^\\d+\\.\\d+\\.\\d+$"},
-    "api": {"type": "string", "pattern": "^\\^?1(\\.\\d+)?$"},
-    "description": {"type": "string", "maxLength": 200},
-    "author": {"type": "string"},
-    "license": {"type": "string"},
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]*$",
+      "maxLength": 40
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 60
+    },
+    "version": {
+      "type": "string",
+      "pattern": "^\\d+\\.\\d+\\.\\d+$"
+    },
+    "api": {
+      "type": "string",
+      "pattern": "^\\^?1(\\.\\d+)?$"
+    },
+    "description": {
+      "type": "string",
+      "maxLength": 200
+    },
+    "author": {
+      "type": "string"
+    },
+    "license": {
+      "type": "string"
+    },
     "entry": {
       "type": "object",
-      "required": ["python", "web"],
       "additionalProperties": false,
       "properties": {
-        "python": {"type": "string", "pattern": "^[\\w./-]+\\.py$"},
-        "web": {"type": "string", "pattern": "^[\\w./-]+\\.js$"}
-      }
+        "python": {
+          "type": "string",
+          "pattern": "^[\\w./-]+\\.py$"
+        },
+        "web": {
+          "type": "string",
+          "pattern": "^[\\w./-]+\\.js$"
+        }
+      },
+      "anyOf": [
+        {
+          "required": [
+            "python"
+          ]
+        },
+        {
+          "required": [
+            "web"
+          ]
+        }
+      ]
     },
     "contributes": {
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "protocols": {"type": "array", "items": {"type": "string"}, "uniqueItems": true},
+        "protocols": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "uniqueItems": true
+        },
         "panels": {
           "type": "array",
           "items": {
             "type": "object",
-            "required": ["id", "title"],
+            "required": [
+              "id",
+              "title"
+            ],
             "properties": {
-              "id": {"type": "string", "pattern": "^[a-z][a-z0-9-]*$"},
-              "title": {"type": "string"},
-              "icon": {"type": "string"}
+              "id": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]*$"
+              },
+              "title": {
+                "type": "string"
+              },
+              "icon": {
+                "type": "string"
+              }
             }
           }
         },
@@ -44,10 +104,18 @@
           "type": "array",
           "items": {
             "type": "object",
-            "required": ["kind", "title"],
+            "required": [
+              "kind",
+              "title"
+            ],
             "properties": {
-              "kind": {"type": "string", "pattern": "^plugin\\.[a-z0-9-]+\\.[a-z0-9-]+$"},
-              "title": {"type": "string"}
+              "kind": {
+                "type": "string",
+                "pattern": "^plugin\\.[a-z0-9-]+\\.[a-z0-9-]+$"
+              },
+              "title": {
+                "type": "string"
+              }
             }
           }
         },
@@ -55,12 +123,31 @@
           "type": "array",
           "items": {
             "type": "object",
-            "required": ["name", "description", "risk"],
+            "required": [
+              "name",
+              "description",
+              "risk"
+            ],
             "properties": {
-              "name": {"type": "string", "pattern": "^[a-z][a-z0-9_]*$"},
-              "description": {"type": "string", "maxLength": 300},
-              "risk": {"enum": ["read", "write", "destructive"]},
-              "defaultEnabled": {"type": "boolean", "default": false}
+              "name": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_]*$"
+              },
+              "description": {
+                "type": "string",
+                "maxLength": 300
+              },
+              "risk": {
+                "enum": [
+                  "read",
+                  "write",
+                  "destructive"
+                ]
+              },
+              "defaultEnabled": {
+                "type": "boolean",
+                "default": false
+              }
             }
           }
         },
@@ -68,15 +155,28 @@
           "type": "array",
           "items": {
             "type": "object",
-            "required": ["id", "title"],
-            "properties": {"id": {"type": "string"}, "title": {"type": "string"}}
+            "required": [
+              "id",
+              "title"
+            ],
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              }
+            }
           }
         }
       }
     },
     "permissions": {
       "type": "array",
-      "items": {"enum": ["network", "filesystem", "process", "secrets", "ai"]},
+      "items": {
+        "type": "string",
+        "pattern": "^[a-z][a-z0-9]*(\\.[a-z][a-z0-9]*)*$"
+      },
       "uniqueItems": true
     }
   }

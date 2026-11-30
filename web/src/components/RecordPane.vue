@@ -22,6 +22,27 @@ const title = ref("");
 const status = ref("未打开文档");
 const saving = ref(false);
 const plugins = ref<PluginItem[]>([]);
+const actions = ref<Record<string, string[]>>({});
+const actionResult = ref("");
+
+async function loadActions() {
+  const next: Record<string, string[]> = {};
+  for (const item of plugins.value) {
+    if (!item.enabled) continue;
+    try {
+      const list = await call<string[]>("plugin", "actions", [item.id]);
+      next[item.id] = Array.isArray(list) ? list : [];
+    } catch {
+      next[item.id] = [];
+    }
+  }
+  actions.value = next;
+}
+
+async function runAction(pluginId: string, action: string) {
+  const result = await call<unknown>("plugin", "call", [pluginId, action, []]);
+  actionResult.value = typeof result === "string" ? result : JSON.stringify(result);
+}
 const query = ref("");
 const hits = ref<{ id: string; title: string; snippet: string }[]>([]);
 
@@ -57,6 +78,7 @@ async function runSearch() {
 async function refreshPlugins() {
   const list = await call("plugin", "list", []);
   plugins.value = Array.isArray(list) ? (list as PluginItem[]) : [];
+  await loadActions();
 }
 
 async function togglePlugin(item: PluginItem) {
@@ -177,6 +199,8 @@ onMounted(() => {
   w.__searchHits = () => hits.value.length;
   w.__pluginIds = () => plugins.value.map((item) => item.id);
   w.__pluginRefresh = () => refreshPlugins();
+  w.__pluginActions = (id: string) => actions.value[id] || [];
+  w.__pluginCall = (id: string, action: string) => runAction(id, action);
   w.__pluginToggle = (id: string) => {
     const item = plugins.value.find((entry) => entry.id === id);
     if (item) void togglePlugin(item);
@@ -243,6 +267,15 @@ onBeforeUnmount(() => {
           <button class="quiet" @click="togglePlugin(item)">{{ item.enabled ? "停用" : "启用" }}</button>
           <span v-if="item.error" class="perr">{{ item.error }}</span>
         </div>
+        <div v-for="item in plugins" :key="'a' + item.id" class="plugin-actions" v-show="item.enabled">
+          <button
+            v-for="action in actions[item.id] || []"
+            :key="action"
+            class="mini action"
+            @click="runAction(item.id, action)"
+          >{{ action.split('.').slice(1).join('.') }}</button>
+        </div>
+        <p v-if="actionResult" class="action-result" data-testid="plugin-action-result">{{ actionResult }}</p>
         <p v-if="!plugins.length" class="empty">把插件放进 &lt;状态目录&gt;/plugins</p>
       </div>
     </aside>

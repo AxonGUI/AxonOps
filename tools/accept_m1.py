@@ -245,6 +245,12 @@ def main() -> int:
         landed = (remote_root / "pushed.bin").exists() and (remote_root / "pushed.bin").read_bytes() == payload
         check("SFTP 上传到位（256KB 分块）", ok_upload and landed, f"{len(payload)} 字节")
 
+        listing = ax(app, "transfer", "list", [])
+        items = listing.get("value") or []
+        record = next((item for item in items if item.get("name") == "upload.bin"), None)
+        done_ok = bool(record) and record.get("state") == "done" and int(record.get("done") or 0) == len(payload)
+        check("传输进入列表（可读回，不靠事件）", done_ok, f"{record}")
+
         sftp_known = "unknown"
         for _ in range(100):
             text = known.read_text(encoding="utf-8", errors="replace") if known.exists() else ""

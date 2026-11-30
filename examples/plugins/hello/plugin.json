@@ -1,0 +1,21 @@
+{
+  "id": "hello",
+  "name": "示例插件",
+  "version": "1.0.0",
+  "api": "1",
+  "description": "演示插件动作：把一段文字交回记录页",
+  "entry": {
+    "python": "plugin.py"
+  },
+  "permissions": [
+    "record.emit"
+  ],
+  "contributes": {
+    "commands": [
+      {
+        "id": "hello.greet",
+        "title": "打个招呼"
+      }
+    ]
+  }
+}

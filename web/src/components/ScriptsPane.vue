@@ -7,6 +7,7 @@
  */
 import { onMounted, onBeforeUnmount, ref } from "vue";
 import { call, on } from "../axon";
+import { stage } from "../staging";
 
 type ScriptItem = { name: string; size: number };
 type CaseItem = { nodeid: string; outcome: string; duration: number; message: string };
@@ -73,8 +74,19 @@ async function run() {
     if (status.state !== "running") {
       state.value = status.state;
       window.clearInterval(poll);
+      stageRunResult();
     }
   }, 400);
+}
+
+/** 跑完自动进暂存区：记录页那边点「传送到记录」就落成一条 test 块。 */
+function stageRunResult() {
+  const passed = cases.value.filter((item) => item.outcome === "passed").length;
+  const total = cases.value.length;
+  const failed = cases.value.filter((item) => item.outcome !== "passed");
+  const head = `脚本 ${current.value}：${passed}/${total} 通过（${state.value}）`;
+  const detail = failed.map((item) => `✗ ${item.nodeid}\n${item.message}`).join("\n\n");
+  stage("test", detail ? `${head}\n\n${detail}` : head);
 }
 
 async function stop() {

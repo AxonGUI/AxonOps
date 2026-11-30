@@ -62,9 +62,9 @@ def create_app(*, show: bool = True, size: tuple[int, int] = (1280, 800)) -> Axo
     """建窗口、挂控制器、起静态服务。控制器必须在建窗口前 import（装饰器注册）。"""
     import axonops.connections.controller
     import axonops.plugins.controller
-    import axonops.testing.controller  # noqa: F401 - 注册 testing 控制器
     import axonops.record.controller
-    import axonops.terminal.controller  # noqa: F401 - 注册 terminal 控制器
+    import axonops.terminal.controller
+    import axonops.testing.controller  # noqa: F401 - 注册 testing 控制器
 
     httpd, url = serve_static(web_root())
     view = AxonGUI(WEB, url, {"crash_recovery": "reload"})

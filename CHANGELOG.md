@@ -4,6 +4,14 @@
 
 ## [Unreleased]
 
+### 新增
+
+- Telnet 连接（IAC 协商、NAWS 窗口大小、0xFF 转义），设备表单可选协议；`tests/test_telnet.py` 7 条、`accept_m1` 新增一条。
+
+### 修复
+
+- `ConnectionStore.save()` 在没传 `username` 时抛 `KeyError`（默认值表里缺这个键），顺带补 `protocol` 列与旧库迁移。
+
 ## [0.1.2] - 2026-11-30
 
 ### 文档

@@ -5,7 +5,7 @@ import { onBeforeUnmount, onMounted, ref } from "vue";
 import { call, decodeChunk, hasBackend, on } from "../axon";
 import { stage } from "../staging";
 
-const props = defineProps<{ session: string; kind?: "local" | "ssh"; connId?: number }>();
+const props = defineProps<{ session: string; kind?: "local" | "ssh" | "telnet"; connId?: number }>();
 const host = ref<HTMLDivElement | null>(null);
 let term: Terminal | null = null;
 let fit: FitAddon | null = null;
@@ -49,8 +49,9 @@ onMounted(async () => {
     term?.write(decodeChunk(chunk));
   });
 
-  if (props.kind === "ssh" && props.connId) {
-    const result = await call<{ ok: boolean; error?: string }>("conn", "open_ssh", [
+  const opener = props.kind === "telnet" ? "open_telnet" : "open_ssh";
+  if ((props.kind === "ssh" || props.kind === "telnet") && props.connId) {
+    const result = await call<{ ok: boolean; error?: string }>("conn", opener, [
       props.connId,
       props.session,
       term.cols,

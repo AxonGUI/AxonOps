@@ -23,12 +23,18 @@ CREATE TABLE IF NOT EXISTS connections (
     auth        TEXT NOT NULL DEFAULT 'agent',
     key_path    TEXT,
     known_hosts TEXT NOT NULL DEFAULT 'strict',
+    protocol    TEXT NOT NULL DEFAULT 'ssh',
     created     TEXT NOT NULL,
     updated     TEXT NOT NULL
 );
 """
 
-FIELDS = ("name", "host", "port", "username", "auth", "key_path", "known_hosts")
+# 旧库升级：M1 之后加的列在这里补（ALTER TABLE 不支持 IF NOT EXISTS）。
+MIGRATIONS = (
+    ("protocol", "ALTER TABLE connections ADD COLUMN protocol TEXT NOT NULL DEFAULT 'ssh'"),
+)
+
+FIELDS = ("name", "host", "port", "username", "auth", "key_path", "known_hosts", "protocol")
 
 
 def _now() -> str:
@@ -41,6 +47,14 @@ class ConnectionStore:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         with self._connect() as conn:
             conn.executescript(SCHEMA)
+            self._migrate(conn)
+
+    @staticmethod
+    def _migrate(conn: sqlite3.Connection) -> None:
+        have = {row["name"] for row in conn.execute("PRAGMA table_info(connections)")}
+        for column, statement in MIGRATIONS:
+            if column not in have:
+                conn.execute(statement)
 
     def _connect(self) -> sqlite3.Connection:
         conn = sqlite3.connect(self.path)
@@ -58,7 +72,8 @@ class ConnectionStore:
         return dict(row) if row else None
 
     def save(self, profile: dict[str, Any]) -> int:
-        values = {"port": 22, "auth": "agent", "known_hosts": "strict", "key_path": None}
+        values = {"port": 22, "username": "", "auth": "agent", "known_hosts": "strict",
+                  "key_path": None, "protocol": "ssh"}
         values.update({key: profile.get(key) for key in FIELDS if profile.get(key) is not None})
         if not values.get("name") or not values.get("host"):
             raise ValueError("连接需要 name 与 host")
@@ -68,19 +83,21 @@ class ConnectionStore:
             if conn_id:
                 conn.execute(
                     "UPDATE connections SET name=?, host=?, port=?, username=?, auth=?,"
-                    " key_path=?, known_hosts=?, updated=? WHERE id=?",
+                    " key_path=?, known_hosts=?, protocol=?, updated=? WHERE id=?",
                     (
                         values["name"], values["host"], values["port"], values["username"],
-                        values["auth"], values["key_path"], values["known_hosts"], now, conn_id,
+                        values["auth"], values["key_path"], values["known_hosts"],
+                        values["protocol"], now, conn_id,
                     ),
                 )
                 return int(conn_id)
             cursor = conn.execute(
                 "INSERT INTO connections (name, host, port, username, auth, key_path,"
-                " known_hosts, created, updated) VALUES (?,?,?,?,?,?,?,?,?)",
+                " known_hosts, protocol, created, updated) VALUES (?,?,?,?,?,?,?,?,?,?)",
                 (
                     values["name"], values["host"], values["port"], values["username"],
-                    values["auth"], values["key_path"], values["known_hosts"], now, now,
+                    values["auth"], values["key_path"], values["known_hosts"],
+                    values["protocol"], now, now,
                 ),
             )
             return int(cursor.lastrowid or 0)

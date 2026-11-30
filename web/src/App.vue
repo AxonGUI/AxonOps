@@ -11,7 +11,7 @@ import { stage } from "./staging";
 type CenterTab = "terminal" | "record" | "scripts";
 const tab = ref<CenterTab>("terminal");
 const activeSession = ref("local");
-const activeKind = ref<"local" | "ssh">("local");
+const activeKind = ref<"local" | "ssh" | "telnet">("local");
 const activeConn = ref(0);
 
 // 验收脚本按 window.__termText 判断「终端有没有回显」——把它放在 App 层，
@@ -21,8 +21,8 @@ const termText = ref("");
 type Transfer = { session: string; done: number; total: number };
 const transfers = ref<Transfer[]>([]);
 
-function onConnect(payload: { session: string; connId: number; name: string }) {
-  activeKind.value = payload.connId ? "ssh" : "local";
+function onConnect(payload: { session: string; connId: number; name: string; protocol: string }) {
+  activeKind.value = !payload.connId ? "local" : payload.protocol === "telnet" ? "telnet" : "ssh";
   activeConn.value = payload.connId;
   activeSession.value = payload.session;
   tab.value = "terminal";

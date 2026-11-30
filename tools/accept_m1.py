@@ -107,6 +107,46 @@ class Device:
         self._ready.set()
 
 
+class TelnetEcho:
+    """最小 telnet 服务端：发协商 + 回显。验收用，不需要真设备。"""
+
+    def __init__(self) -> None:
+        self.port = 0
+        self.received = bytearray()
+        self._loop = asyncio.new_event_loop()
+        self._thread = threading.Thread(target=self._loop.run_forever, daemon=True)
+        self._server: asyncio.AbstractServer | None = None
+
+    def start(self) -> None:
+        self._thread.start()
+        asyncio.run_coroutine_threadsafe(self._listen(), self._loop).result(timeout=10)
+
+    async def _listen(self) -> None:
+        self._server = await asyncio.start_server(self._handle, "127.0.0.1", 0)
+        self.port = self._server.sockets[0].getsockname()[1]
+
+    async def _handle(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        writer.write(bytes([255, 251, 3]))  # IAC WILL SGA，制造一次协商
+        writer.write(b"login: ")
+        await writer.drain()
+        with contextlib.suppress(Exception):
+            while True:
+                chunk = await reader.read(4096)
+                if not chunk:
+                    break
+                self.received.extend(chunk)
+                writer.write(chunk)
+                await writer.drain()
+
+    def stop(self) -> None:
+        if self._server is not None:
+            self._server.close()
+        self._loop.call_soon_threadsafe(self._loop.stop)
+        if self._thread.is_alive():
+            self._thread.join(2)
+        self._loop.close()
+
+
 def pump() -> None:
     from PySide6.QtWidgets import QApplication
 
@@ -259,6 +299,48 @@ def main() -> int:
                 break
             time.sleep(0.05)
         check("accept-new 写入 known_hosts（两台）", entry_ok and sftp_known == "ok", str(known))
+
+
+        # Telnet：本机最小服务端，验「协商被吃干净 + 回显进终端」
+        telnet = TelnetEcho()
+        telnet.start()
+        try:
+            t_saved = ax(
+                app,
+                "conn",
+                "save",
+                [{"name": "m1-telnet", "host": "127.0.0.1", "port": telnet.port, "protocol": "telnet"}],
+            )
+            t_id = int((t_saved.get("value") or {}).get("id") or 0)
+            t_open = ax(app, "conn", "open_telnet", [t_id, "telnet-m1", 90, 24])
+            t_ok = bool((t_open.get("value") or {}).get("ok"))
+            deadline = time.monotonic() + 10
+            banner = ""
+            while time.monotonic() < deadline:
+                pump()
+                banner = term_text(app)
+                if "login: " in banner:
+                    break
+                time.sleep(0.05)
+            ax(app, "terminal", "write", ["telnet-m1", "show clock\r\n"])
+            deadline = time.monotonic() + 10
+            text = ""
+            while time.monotonic() < deadline:
+                pump()
+                text = term_text(app)
+                if "show clock" in text:
+                    break
+                time.sleep(0.05)
+            # 终端里必须看不到 0xFF 协商字节（它们被后端吃掉了）
+            no_iac = "\xff" not in text
+            check(
+                "Telnet 能连上并回显",
+                t_ok and "login: " in banner and "show clock" in text and no_iac,
+                f"打开={t_ok} banner={'login: ' in banner} 回显={'show clock' in text} 无IAC={no_iac}",
+            )
+        finally:
+            telnet.stop()
+            ax(app, "terminal", "close", ["telnet-m1"])
 
 
         deleted = ax(app, "conn", "delete", [conn_id])

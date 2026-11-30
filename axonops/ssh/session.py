@@ -79,6 +79,7 @@ class SshBackend(Backend):
         cols: int = 100,
         rows: int = 30,
         connect_timeout: float = 15.0,
+        jumps: list[dict[str, Any]] | None = None,
     ) -> None:
         super().__init__(cols, rows)
         if known_hosts not in KNOWN_HOSTS_MODES:
@@ -91,6 +92,8 @@ class SshBackend(Backend):
         self.known_hosts = known_hosts
         self.known_hosts_file = Path(known_hosts_file) if known_hosts_file else known_hosts_path()
         self.connect_timeout = connect_timeout
+        # 跳板链：顺序是「先跳板、后目标」，每一跳用上一跳的 direct-tcpip 通道
+        self.jumps = list(jumps or [])
 
         self._queue: queue.Queue[object] = queue.Queue()
         _warm_executor()
@@ -105,6 +108,7 @@ class SshBackend(Backend):
         self._loop_ready.wait(10.0)
 
         self._conn: asyncssh.SSHClientConnection | None = None
+        self._jump_conns: list[asyncssh.SSHClientConnection] = []
         self._proc: asyncssh.SSHClientProcess[bytes] | None = None
         self._pump_task: asyncio.Task[None] | None = None
         self._shell_started = False
@@ -117,33 +121,64 @@ class SshBackend(Backend):
         self._loop_ready.set()
         self._loop.run_forever()
 
-    async def _connect(self) -> None:
+    async def _connect_one(
+        self,
+        host: str,
+        port: int,
+        *,
+        username: str,
+        password: str | None,
+        key_path: str | None,
+        tunnel: Any = None,
+    ) -> asyncssh.SSHClientConnection:
+        """连一跳（或最终目标）。tunnel 给的是上一跳的 create_connection。"""
         kwargs: dict[str, Any] = {
-            "username": self.username,
-            "port": self.port,
+            "username": username,
+            "port": port,
             "connect_timeout": self.connect_timeout,
         }
-        if self.password:
-            kwargs["password"] = self.password
-        if self.key_path:
-            kwargs["client_keys"] = [self.key_path]
+        if password:
+            kwargs["password"] = password
+        if key_path:
+            kwargs["client_keys"] = [key_path]
+        if tunnel is not None:
+            kwargs["tunnel"] = tunnel
         if self.known_hosts == "off":
             kwargs["known_hosts"] = None
-            self._conn = await asyncssh.connect(self.host, **kwargs)
-        else:
-            self.known_hosts_file.parent.mkdir(parents=True, exist_ok=True)
-            self.known_hosts_file.touch(exist_ok=True)
-            kwargs["known_hosts"] = str(self.known_hosts_file)
-            try:
-                self._conn = await asyncssh.connect(self.host, **kwargs)
-            except asyncssh.HostKeyNotVerifiable:
-                if self.known_hosts != "accept-new":
-                    raise
-                pending = await asyncssh.get_server_host_key(self.host, self.port)
-                _remember_host(
-                    self.known_hosts_file, _host_entry(self.host, self.port), pending
-                )
-                self._conn = await asyncssh.connect(self.host, **kwargs)
+            return await asyncssh.connect(host, **kwargs)
+        self.known_hosts_file.parent.mkdir(parents=True, exist_ok=True)
+        self.known_hosts_file.touch(exist_ok=True)
+        kwargs["known_hosts"] = str(self.known_hosts_file)
+        try:
+            return await asyncssh.connect(host, **kwargs)
+        except asyncssh.HostKeyNotVerifiable:
+            if self.known_hosts != "accept-new":
+                raise
+            pending = await asyncssh.get_server_host_key(host, port, tunnel=tunnel)
+            _remember_host(self.known_hosts_file, _host_entry(host, port), pending)
+            return await asyncssh.connect(host, **kwargs)
+
+    async def _connect(self) -> None:
+        tunnel: Any = None
+        for hop in self.jumps:
+            hop_conn = await self._connect_one(
+                str(hop["host"]),
+                int(hop.get("port") or 22),
+                username=str(hop.get("username") or ""),
+                password=hop.get("password"),
+                key_path=hop.get("key_path"),
+                tunnel=tunnel,
+            )
+            self._jump_conns.append(hop_conn)
+            tunnel = hop_conn  # asyncssh 的 tunnel 要的是连接对象（它自带 create_connection）
+        self._conn = await self._connect_one(
+            self.host,
+            self.port,
+            username=self.username,
+            password=self.password,
+            key_path=self.key_path,
+            tunnel=tunnel,
+        )
         self.pid = None
 
     async def _open_shell(self) -> None:

@@ -56,7 +56,15 @@ jump:
   - { host: 10.20.1.254, user: ops }          # 第二跳（在内网）
 ```
 
-实现：`asyncssh.connect(jump, tunnel=...)` 的 `tunnel=` 参数逐跳建链；
+实现（v0.1.4 起可用）：`SshBackend(..., jumps=[...])` 逐跳 `asyncssh.connect`，下一跳用上一跳的
+连接对象作 `tunnel`（asyncssh 的 tunnel 要的是连接对象，不是 `create_connection` 方法——传方法会报
+`AttributeError: 'function' object has no attribute 'create_connection'`）。
+连接档案用 `jump_ids: [跳板档案 id, ...]` 表示顺序；跳板密码优先用本次 `conn.open_ssh(jump_passwords=[...])`
+给的，其次钥匙串。界面里是设备表单的「跳板（按顺序，可多选）」。
+
+验收对跳板本身取证：跳板服务端记录收到的 `direct-tcpip` 请求，断言其中有「目标 host:port」——
+没走跳板的连接不会产生这条请求（`tools/accept_m1.py` 第 5–7 条）。
+
 不支持跳板时（老设备）退回「在跳板机上执行 `ssh` 命令行」。
 
 ### 凭证

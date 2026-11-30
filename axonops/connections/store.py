@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+import json
 import sqlite3
 from datetime import UTC, datetime
 from pathlib import Path
@@ -24,6 +25,7 @@ CREATE TABLE IF NOT EXISTS connections (
     key_path    TEXT,
     known_hosts TEXT NOT NULL DEFAULT 'strict',
     protocol    TEXT NOT NULL DEFAULT 'ssh',
+    jump_ids    TEXT NOT NULL DEFAULT '[]',
     created     TEXT NOT NULL,
     updated     TEXT NOT NULL
 );
@@ -32,13 +34,29 @@ CREATE TABLE IF NOT EXISTS connections (
 # 旧库升级：M1 之后加的列在这里补（ALTER TABLE 不支持 IF NOT EXISTS）。
 MIGRATIONS = (
     ("protocol", "ALTER TABLE connections ADD COLUMN protocol TEXT NOT NULL DEFAULT 'ssh'"),
+    ("jump_ids", "ALTER TABLE connections ADD COLUMN jump_ids TEXT NOT NULL DEFAULT '[]'"),
 )
 
-FIELDS = ("name", "host", "port", "username", "auth", "key_path", "known_hosts", "protocol")
+FIELDS = (
+    "name", "host", "port", "username", "auth", "key_path", "known_hosts", "protocol", "jump_ids"
+)
 
 
 def _now() -> str:
     return datetime.now(UTC).isoformat(timespec="seconds")
+
+
+def _decode(row: dict[str, Any]) -> dict[str, Any]:
+    """jump_ids 存的是 JSON 文本，读出来还原成列表——调用方不用关心存储细节。"""
+    raw = row.get("jump_ids")
+    if isinstance(raw, str):
+        try:
+            row["jump_ids"] = [int(item) for item in json.loads(raw)]
+        except (ValueError, TypeError):
+            row["jump_ids"] = []
+    elif raw is None:
+        row["jump_ids"] = []
+    return row
 
 
 class ConnectionStore:
@@ -64,17 +82,20 @@ class ConnectionStore:
     def list(self) -> list[dict[str, Any]]:
         with self._connect() as conn:
             rows = conn.execute("SELECT * FROM connections ORDER BY name").fetchall()
-        return [dict(row) for row in rows]
+        return [_decode(dict(row)) for row in rows]
 
     def get(self, conn_id: int) -> dict[str, Any] | None:
         with self._connect() as conn:
             row = conn.execute("SELECT * FROM connections WHERE id = ?", (conn_id,)).fetchone()
-        return dict(row) if row else None
+        return _decode(dict(row)) if row else None
 
     def save(self, profile: dict[str, Any]) -> int:
-        values = {"port": 22, "username": "", "auth": "agent", "known_hosts": "strict",
-                  "key_path": None, "protocol": "ssh"}
+        values: dict[str, Any] = {"port": 22, "username": "", "auth": "agent",
+                                  "known_hosts": "strict", "key_path": None,
+                                  "protocol": "ssh", "jump_ids": "[]"}
         values.update({key: profile.get(key) for key in FIELDS if profile.get(key) is not None})
+        if isinstance(values.get("jump_ids"), (list, tuple)):
+            values["jump_ids"] = json.dumps([int(item) for item in values["jump_ids"]])
         if not values.get("name") or not values.get("host"):
             raise ValueError("连接需要 name 与 host")
         now = _now()
@@ -83,21 +104,22 @@ class ConnectionStore:
             if conn_id:
                 conn.execute(
                     "UPDATE connections SET name=?, host=?, port=?, username=?, auth=?,"
-                    " key_path=?, known_hosts=?, protocol=?, updated=? WHERE id=?",
+                    " key_path=?, known_hosts=?, protocol=?, jump_ids=?, updated=? WHERE id=?",
                     (
                         values["name"], values["host"], values["port"], values["username"],
                         values["auth"], values["key_path"], values["known_hosts"],
-                        values["protocol"], now, conn_id,
+                        values["protocol"], values["jump_ids"], now, conn_id,
                     ),
                 )
                 return int(conn_id)
             cursor = conn.execute(
                 "INSERT INTO connections (name, host, port, username, auth, key_path,"
-                " known_hosts, protocol, created, updated) VALUES (?,?,?,?,?,?,?,?,?,?)",
+                " known_hosts, protocol, jump_ids, created, updated)"
+                " VALUES (?,?,?,?,?,?,?,?,?,?,?)",
                 (
                     values["name"], values["host"], values["port"], values["username"],
                     values["auth"], values["key_path"], values["known_hosts"],
-                    values["protocol"], now, now,
+                    values["protocol"], values["jump_ids"], now, now,
                 ),
             )
             return int(cursor.lastrowid or 0)

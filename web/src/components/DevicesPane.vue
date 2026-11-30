@@ -32,8 +32,8 @@ const error = ref("");
 const formOpen = ref(false);
 const form = ref<{
   name: string; host: string; port: number; username: string;
-  auth: string; known_hosts: string; password: string; protocol: string;
-}>({ name: "", host: "", port: 22, username: "", auth: "agent", known_hosts: "strict", password: "", protocol: "ssh" });
+  auth: string; known_hosts: string; password: string; protocol: string; jump_ids: number[];
+}>({ name: "", host: "", port: 22, username: "", auth: "agent", known_hosts: "strict", password: "", protocol: "ssh", jump_ids: [] });
 
 async function refresh() {
   if (!hasBackend()) return;
@@ -62,7 +62,7 @@ async function save() {
     return;
   }
   formOpen.value = false;
-  form.value = { name: "", host: "", port: 22, username: "", auth: "agent", known_hosts: "strict", password: "", protocol: "ssh" };
+  form.value = { name: "", host: "", port: 22, username: "", auth: "agent", known_hosts: "strict", password: "", protocol: "ssh", jump_ids: [] };
   await refresh();
 }
 
@@ -116,6 +116,12 @@ defineExpose({ refresh });
           <option value="off">不校验</option>
         </select>
       </div>
+      <label v-if="form.protocol === 'ssh'" class="jumps">
+        跳板（按顺序，可多选）
+        <select v-model="form.jump_ids" multiple data-testid="conn-jumps">
+          <option v-for="p in profiles" :key="p.id" :value="p.id">{{ p.name }}</option>
+        </select>
+      </label>
       <p v-if="error" class="err">{{ error }}</p>
       <button type="submit">保存</button>
     </form>

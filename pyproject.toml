@@ -9,6 +9,7 @@ dependencies = [
   "axon-gui>=5.8.2",
   "typing-extensions>=4.12",
   "keyring>=25",
+  "pyserial>=3.5",
   "pytest>=8.4",
   "pytest-json-report>=1.5",
   "types-jsonschema>=4.24",

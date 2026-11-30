@@ -26,6 +26,7 @@ CREATE TABLE IF NOT EXISTS connections (
     known_hosts TEXT NOT NULL DEFAULT 'strict',
     protocol    TEXT NOT NULL DEFAULT 'ssh',
     jump_ids    TEXT NOT NULL DEFAULT '[]',
+    serial_config TEXT NOT NULL DEFAULT '{}',
     created     TEXT NOT NULL,
     updated     TEXT NOT NULL
 );
@@ -35,10 +36,12 @@ CREATE TABLE IF NOT EXISTS connections (
 MIGRATIONS = (
     ("protocol", "ALTER TABLE connections ADD COLUMN protocol TEXT NOT NULL DEFAULT 'ssh'"),
     ("jump_ids", "ALTER TABLE connections ADD COLUMN jump_ids TEXT NOT NULL DEFAULT '[]'"),
+    ("serial_config", "ALTER TABLE connections ADD COLUMN serial_config TEXT NOT NULL DEFAULT '{}'"),
 )
 
 FIELDS = (
-    "name", "host", "port", "username", "auth", "key_path", "known_hosts", "protocol", "jump_ids"
+    "name", "host", "port", "username", "auth", "key_path", "known_hosts", "protocol",
+    "jump_ids", "serial_config",
 )
 
 
@@ -56,6 +59,15 @@ def _decode(row: dict[str, Any]) -> dict[str, Any]:
             row["jump_ids"] = []
     elif raw is None:
         row["jump_ids"] = []
+    serial = row.get("serial_config")
+    if isinstance(serial, str):
+        try:
+            parsed = json.loads(serial)
+            row["serial_config"] = parsed if isinstance(parsed, dict) else {}
+        except ValueError:
+            row["serial_config"] = {}
+    elif not isinstance(serial, dict):
+        row["serial_config"] = {}
     return row
 
 
@@ -92,10 +104,12 @@ class ConnectionStore:
     def save(self, profile: dict[str, Any]) -> int:
         values: dict[str, Any] = {"port": 22, "username": "", "auth": "agent",
                                   "known_hosts": "strict", "key_path": None,
-                                  "protocol": "ssh", "jump_ids": "[]"}
+                                  "protocol": "ssh", "jump_ids": "[]", "serial_config": "{}"}
         values.update({key: profile.get(key) for key in FIELDS if profile.get(key) is not None})
         if isinstance(values.get("jump_ids"), (list, tuple)):
             values["jump_ids"] = json.dumps([int(item) for item in values["jump_ids"]])
+        if isinstance(values.get("serial_config"), dict):
+            values["serial_config"] = json.dumps(values["serial_config"], ensure_ascii=False)
         if not values.get("name") or not values.get("host"):
             raise ValueError("连接需要 name 与 host")
         now = _now()
@@ -104,22 +118,25 @@ class ConnectionStore:
             if conn_id:
                 conn.execute(
                     "UPDATE connections SET name=?, host=?, port=?, username=?, auth=?,"
-                    " key_path=?, known_hosts=?, protocol=?, jump_ids=?, updated=? WHERE id=?",
+                    " key_path=?, known_hosts=?, protocol=?, jump_ids=?, serial_config=?,"
+                    " updated=? WHERE id=?",
                     (
                         values["name"], values["host"], values["port"], values["username"],
                         values["auth"], values["key_path"], values["known_hosts"],
-                        values["protocol"], values["jump_ids"], now, conn_id,
+                        values["protocol"], values["jump_ids"], values["serial_config"],
+                        now, conn_id,
                     ),
                 )
                 return int(conn_id)
             cursor = conn.execute(
                 "INSERT INTO connections (name, host, port, username, auth, key_path,"
-                " known_hosts, protocol, jump_ids, created, updated)"
-                " VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+                " known_hosts, protocol, jump_ids, serial_config, created, updated)"
+                " VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
                 (
                     values["name"], values["host"], values["port"], values["username"],
                     values["auth"], values["key_path"], values["known_hosts"],
-                    values["protocol"], values["jump_ids"], now, now,
+                    values["protocol"], values["jump_ids"], values["serial_config"],
+                    now, now,
                 ),
             )
             return int(cursor.lastrowid or 0)

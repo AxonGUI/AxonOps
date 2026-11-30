@@ -19,6 +19,8 @@ export const AxonBlock = Node.create({
   marks: "",
   code: true,
   defining: true,
+  // 块要能被拖动重排：ProseMirror 收到 draggable 才建拖拽会话
+  draggable: true,
 
   addAttributes() {
     return {
@@ -54,10 +56,16 @@ export const AxonBlock = Node.create({
       wrap.dataset.kind = kind;
       const head = document.createElement("div");
       head.className = "axon-block-head";
+      // 拖动提示：块本身是 draggable 的，这个手柄只是让人知道能拖
+      const grip = document.createElement("span");
+      grip.className = "axon-block-grip";
+      grip.textContent = "⋮⋮";
+      grip.title = "拖动排序";
+      grip.contentEditable = "false";
       const pre = document.createElement("pre");
       pre.className = `axon-block axon-${kind}`;
       pre.dataset.kind = kind;
-      wrap.append(head, pre);
+      wrap.append(grip, head, pre);
 
       const decorate = (): void => {
         head.replaceChildren();

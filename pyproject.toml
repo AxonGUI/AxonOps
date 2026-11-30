@@ -64,3 +64,6 @@ asyncio_mode = "auto"
 
 [tool.setuptools.dynamic]
 version = { attr = "axonops.__version__" }
+
+[tool.setuptools.package-data]
+axonops = ["assets/*.png", "assets/*.ico"]

@@ -89,6 +89,15 @@ def create_app(*, show: bool = True, size: tuple[int, int] = (1280, 800)) -> Axo
 
     floatwin.init_bridge()
     view.setWindowTitle("AxonOps")
+    from .welcome import maybe_show
+
+    icon = Path(__file__).resolve().parent / "assets" / "icon.png"
+    if icon.is_file():
+        from PySide6.QtGui import QIcon
+
+        view.setWindowIcon(QIcon(str(icon)))
+    if show:
+        maybe_show(view)
     _install_hotkey(view)
     setattr(view, _STATIC_ATTR, httpd)  # 保活：关窗时 shutdown
     if show:

@@ -317,19 +317,21 @@ def run_checks(app: QApplication, view: Any, pump: Pump) -> list[dict[str, Any]]
     ok = wait_for(app, view, "JSON.parse(window.__stats()).text.includes('True')", 25)
     record("PTY 语义（isatty）", ok, stats(app, view).get("text", "")[-160:].replace("\n", "\\n"))
 
-    # 3) Ctrl+C 能真的打断
+    # 3) Ctrl+C 能真的打断：sleep 30 不该等满
+    #    判据取「shell 恢复响应」而不是「打印 KeyboardInterrupt」——Windows 的
+    #    cmd.exe 收到 Ctrl+C 是终止进程，不会打 Python 的 traceback。
     js(app, view, "window.__reset()")
+    started = time.monotonic()
     current["backend"].write(f'{py} -c "import time;time.sleep(30)"\r'.encode())
-    time.sleep(1.0)
+    time.sleep(1.2)
     current["backend"].write(b"\x03")
-    ok = wait_for(
-        app,
-        view,
-        "JSON.parse(window.__stats()).text.includes('KeyboardInterrupt')",
-        10,
-    )
+    time.sleep(0.4)
+    current["backend"].write(b"echo after-cancel\r")
+    ok = wait_for(app, view, "JSON.parse(window.__stats()).text.includes('after-cancel')", 12)
+    elapsed = time.monotonic() - started
+    ok = ok and elapsed < 15
     tail = stats(app, view).get("text", "")[-200:].replace("\n", "\\n")
-    record("Ctrl+C 打断", ok, tail)
+    record("Ctrl+C 打断", ok, f"{elapsed:.1f}s 后 shell 恢复响应 | {tail}")
 
     # 4) 吞吐：2MB 输出
     js(app, view, "window.__reset()")

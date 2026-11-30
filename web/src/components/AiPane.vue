@@ -3,7 +3,12 @@
     <div class="head">
       <span>AI</span>
       <label class="toggle">
-        <input type="checkbox" :checked="enabled" @change="toggle(($event.target as HTMLInputElement).checked)" />
+        <input
+          type="checkbox"
+          data-testid="ai-toggle"
+          :checked="enabled"
+          @change="toggle(($event.target as HTMLInputElement).checked)"
+        />
         <span>{{ enabled ? "已打开（scripted）" : "默认关" }}</span>
       </label>
     </div>

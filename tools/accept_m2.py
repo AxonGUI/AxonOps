@@ -344,18 +344,38 @@ def check_scripts(app: Any, view: Any) -> Check:
         return Check("脚本能带参数运行并看到输出", False, f"{exc!r}")
 
 
+def _ensure_ai_enabled(app: Any, view: Any) -> bool:
+    """把 AI 开关打开并等到真的生效。
+
+    Windows 的 CI 上这一步会偶发「点了没落盘」（`configure` 写 SQLite 慢），
+    所以重试两次、并且第二次直接点界面上的开关——两条路都走真实界面，
+    不绕过 `ai.configure` 去改数据库。
+    """
+    for attempt in range(3):
+        if attempt == 0:
+            _js_raw(app, view, "void window.__aiToggle(true)", 3.0)
+        else:
+            _js_raw(app, view, "document.querySelector('[data-testid=ai-toggle]')?.click()", 3.0)
+        if _wait(app, view, "window.__aiEnabled() === true", 15.0):
+            return True
+    return False
+
+
 def check_ai(app: Any, view: Any) -> Check:
     """AI 默认关；打开 scripted 后能对话，回复落进消息列表。"""
     try:
         _wait(app, view, "typeof window.__aiEnabled === 'function'", 10.0)
         before = bool(_js(app, view, "window.__aiEnabled()"))
-        _js_raw(app, view, "void window.__aiToggle(true)", 3.0)
-        _wait(app, view, "window.__aiEnabled() === true", 10.0)
+        opened = _ensure_ai_enabled(app, view)
         _js_raw(app, view, "void window.__aiSend('ping-ai')", 5.0)
         _wait(app, view, "window.__aiMessages().some((m) => m.role === 'assistant')", 15.0)
         messages = _js(app, view, "JSON.stringify(window.__aiMessages())") or "[]"
-        ok = (not before) and "（scripted）收到：ping-ai" in str(messages)
-        return Check("AI 默认关，打开后能对话", ok, f"before={before} messages={str(messages)[:120]}")
+        ok = (not before) and opened and "（scripted）收到：ping-ai" in str(messages)
+        return Check(
+            "AI 默认关，打开后能对话",
+            ok,
+            f"before={before} opened={opened} messages={str(messages)[:120]}",
+        )
     except Exception as exc:  # noqa: BLE001
         return Check("AI 默认关，打开后能对话", False, f"{exc!r}")
 
@@ -363,8 +383,7 @@ def check_ai(app: Any, view: Any) -> Check:
 def check_ai_tools(app: Any, view: Any) -> Check:
     """工具默认无权；红工具要确认；拒绝后待确认列表清空。"""
     try:
-        _js_raw(app, view, "void window.__aiToggle(true)", 3.0)
-        _wait(app, view, "window.__aiEnabled() === true", 10.0)
+        _ensure_ai_enabled(app, view)
         _js_raw(app, view, "void window.__aiSetTool('script.run', true)", 3.0)
         _wait(app, view, "window.__aiTools().some((t) => t.name === 'script.run' && t.enabled)", 10.0)
         _js_raw(app, view, "void window.__aiPropose('script.run', '{\"script\":\"nope\"}')", 4.0)

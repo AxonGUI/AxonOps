@@ -89,6 +89,17 @@ jobs:
           sudo apt-get install -y -qq xvfb libxkbcommon-x11-0 libxcb-cursor0 libxcb-icccm4 \
             libxcb-keysyms1 libxcb-shape0 libxcb-xinerama0 libxcb-randr0 libxcb-render-util0 \
             libxkbcommon0 libegl1 libxkbfile1 libxshmfence1 libnss3 libasound2 fonts-noto-cjk
+      - name: 生成 macOS 图标（PyInstaller 只认 .icns）
+        if: runner.os == 'macOS'
+        run: |
+          mkdir -p build/icon.iconset
+          for s in 16 32 64 128 256 512; do
+            sips -z $s $s axonops/assets/icon.png --out "build/icon.iconset/icon_${s}x${s}.png" >/dev/null
+            sips -z $((s * 2)) $((s * 2)) axonops/assets/icon.png --out "build/icon.iconset/icon_${s}x${s}@2x.png" >/dev/null
+          done
+          iconutil -c icns build/icon.iconset -o build/icon.icns
+          ls -l build/icon.icns
+
       - name: 打包
         run: .venv/bin/python tools/build_app.py
       - name: 冒烟（打包产物 --smoke）

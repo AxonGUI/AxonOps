@@ -24,8 +24,19 @@ def _listener() -> tuple[socket.socket, int]:
     server = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     server.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
     server.bind(("127.0.0.1", 0))
-    server.listen(4)
-    threading.Thread(target=lambda: [server.accept() for _ in range(4)], daemon=True).start()
+    server.listen(8)
+
+    def accept_forever() -> None:
+        # 端口扫描只关心「开/关」，不握手；server 关闭后 accept 抛 OSError 就退出线程，
+        # 否则 Windows 上会把 WinError 10038 打进日志（看着像失败，其实不是）
+        while True:
+            try:
+                conn, _addr = server.accept()
+            except OSError:
+                return
+            conn.close()
+
+    threading.Thread(target=accept_forever, daemon=True).start()
     return server, int(server.getsockname()[1])
 
 

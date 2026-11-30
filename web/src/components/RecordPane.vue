@@ -110,6 +110,7 @@ async function flush() {
     currentId.value,
     title.value,
     html,
+    editor.value.getText(),
   ]);
   saving.value = false;
   if (!result?.ok) {
@@ -119,6 +120,56 @@ async function flush() {
   status.value = `已保存 ${new Date().toLocaleTimeString()}`;
   (window as unknown as Record<string, unknown>).__recordHtml = html;
   await refresh();
+}
+
+type VersionItem = { index: number; at: string; chars: number };
+const historyOpen = ref(false);
+const versions = ref<VersionItem[]>([]);
+const diffText = ref("");
+const diffIndex = ref<number | null>(null);
+
+async function openHistory() {
+  if (!currentId.value) return;
+  historyOpen.value = true;
+  diffText.value = "";
+  diffIndex.value = null;
+  const result = await call<{ ok: boolean; versions: VersionItem[]; error?: string }>(
+    "doc",
+    "versions",
+    [currentId.value],
+  );
+  versions.value = result?.ok ? result.versions : [];
+  if (!result?.ok) status.value = `读历史失败：${result?.error ?? "未知错误"}`;
+}
+
+async function pickVersion(index: number) {
+  if (!currentId.value) return;
+  const result = await call<{ ok: boolean; diff: string; changed: boolean; error?: string }>(
+    "doc",
+    "diff",
+    [currentId.value, index, true],
+  );
+  if (!result?.ok) {
+    status.value = `比对失败：${result?.error ?? "未知错误"}`;
+    return;
+  }
+  diffIndex.value = index;
+  diffText.value = result.changed ? result.diff : "（这个版本和当前内容一样）";
+}
+
+async function restoreVersion(index: number) {
+  if (!currentId.value || !editor.value) return;
+  const result = await call<{ ok: boolean; html: string; error?: string }>("doc", "restore", [
+    currentId.value,
+    index,
+  ]);
+  if (!result?.ok) {
+    status.value = `恢复失败：${result?.error ?? "未知错误"}`;
+    return;
+  }
+  editor.value.commands.setContent(result.html || "<p></p>", { emitUpdate: false });
+  status.value = "已恢复历史版本";
+  await openHistory();
 }
 
 async function openDoc(id: string) {
@@ -220,7 +271,29 @@ onMounted(() => {
     });
     return out;
   };
-  w.__recordState = () => ({ id: currentId.value, title: title.value, status: status.value });
+  // 验收脚本用：一次拿到「界面此刻的事实」（id/状态/历史条数/diff 是否已显示）。
+  // 页面里的调用都是 async，runJavaScript 不会等 Promise，所以验收只能"发起 + 轮询"这个快照。
+  w.__recordState = () => ({
+    id: currentId.value,
+    title: title.value,
+    status: status.value,
+    versions: versions.value.length,
+    diff: diffText.value,
+  });
+  // 验收脚本用：打开指定记录并切到记录页（等价于用户点列表）
+  w.__openRecord = async (id: string) => {
+    await openDoc(String(id));
+    return currentId.value;
+  };
+  w.__openRecordHistory = async () => {
+    await openHistory();
+    return versions.value.length;
+  };
+  // 验收脚本用：点第 index 个历史版本，等价于用户点列表里的那一行
+  w.__pickVersion = async (index: number) => {
+    await pickVersion(Number(index));
+    return diffText.value;
+  };
 });
 
 onBeforeUnmount(() => {
@@ -291,8 +364,33 @@ onBeforeUnmount(() => {
       </div>
       <footer class="status">
         <span>{{ status }}</span>
+        <button data-testid="btn-history" :disabled="!currentId" @click="openHistory">历史</button>
         <button :disabled="!dirty" @click="flush">保存 (Ctrl+S)</button>
       </footer>
+      <aside v-if="historyOpen" class="history" data-testid="history-panel">
+        <header>
+          <strong>历史版本</strong>
+          <span class="spacer" />
+          <button class="quiet" data-testid="btn-history-close" @click="historyOpen = false">关闭</button>
+        </header>
+        <ul>
+          <li
+            v-for="item in versions"
+            :key="item.index"
+            :class="{ active: item.index === diffIndex }"
+            :data-testid="`ver-${item.index}`"
+            @click="pickVersion(item.index)"
+          >
+            <span>版本 {{ item.index + 1 }}</span>
+            <span class="muted">{{ item.at }} · {{ item.chars }} 字</span>
+            <button class="quiet" :data-testid="`btn-restore-${item.index}`" @click.stop="restoreVersion(item.index)">
+              恢复
+            </button>
+          </li>
+          <li v-if="!versions.length" class="muted empty">还没有历史版本（保存过一次之后才有）。</li>
+        </ul>
+        <pre v-if="diffText" class="diff" data-testid="history-diff">{{ diffText }}</pre>
+      </aside>
     </section>
   </div>
 </template>
@@ -387,6 +485,7 @@ onBeforeUnmount(() => {
   padding: 8px;
 }
 .editor {
+  position: relative;
   display: flex;
   flex-direction: column;
   min-width: 0;
@@ -492,6 +591,25 @@ onBeforeUnmount(() => {
   flex-basis: 100%;
   font-size: 11px;
 }
+.history {
+  position: absolute;
+  inset: 0 0 0 auto;
+  width: 420px;
+  max-width: 70vw;
+  background: #16161b;
+  border-left: 1px solid #2a2a31;
+  display: flex;
+  flex-direction: column;
+  z-index: 5;
+}
+.history header { display: flex; gap: 8px; align-items: center; padding: 8px 10px; border-bottom: 1px solid #2a2a31; }
+.history header .spacer { flex: 1; }
+.history ul { list-style: none; margin: 0; padding: 4px; overflow: auto; max-height: 40%; }
+.history li { display: flex; gap: 8px; align-items: center; padding: 6px 8px; font-size: 12px; cursor: pointer; border-bottom: 1px solid #1d1d24; }
+.history li.active { background: #1f2430; }
+.history li .muted { color: #8b949e; }
+.history .diff { flex: 1; margin: 0; padding: 8px 10px; overflow: auto; font-size: 12px; line-height: 1.5; white-space: pre-wrap; border-top: 1px solid #2a2a31; }
+.history .empty { padding: 10px; }
 .status {
   display: flex;
   align-items: center;

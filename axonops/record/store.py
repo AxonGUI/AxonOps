@@ -21,6 +21,8 @@ from pathlib import Path
 from typing import Any
 
 FORMAT_VERSION = 1
+# 历史版本上限：再多也没有阅读价值，还会让 .mdoc 无限膨胀
+MAX_VERSIONS = 30
 
 
 @dataclass
@@ -43,6 +45,10 @@ class Document:
     blocks: list[Block] = field(default_factory=list)
     # M2 起富文本以整篇 HTML 存（TipTap 的模型）；blocks 保留给 M0 的纯文本与迁移
     html: str = ""
+    # 纯文本副本：版本 diff 用它（对 HTML 做 diff 全是标签噪音）
+    text: str = ""
+    # 历史版本：每次保存前把「保存之前的样子」记一条（最多 MAX_VERSIONS 条）
+    versions: list[dict[str, Any]] = field(default_factory=list)
     created: str = field(default_factory=lambda: datetime.now(UTC).isoformat(timespec="seconds"))
     updated: str = field(default_factory=lambda: datetime.now(UTC).isoformat(timespec="seconds"))
 
@@ -55,6 +61,8 @@ class Document:
             "updated": self.updated,
             "blocks": [block.to_json() for block in self.blocks],
             "html": self.html,
+            "text": self.text,
+            "versions": self.versions,
         }
 
     @classmethod
@@ -67,9 +75,25 @@ class Document:
             title=str(data.get("title") or "未命名记录"),
             blocks=[Block.from_json(item) for item in data.get("blocks") or []],
             html=str(data.get("html") or ""),
+            text=str(data.get("text") or ""),
+            versions=[item for item in data.get("versions") or [] if isinstance(item, dict)],
             created=str(data.get("created") or ""),
             updated=str(data.get("updated") or ""),
         )
+
+    def snapshot(self) -> None:
+        """把当前内容记成一个历史版本（在覆盖之前调用）。
+
+        只在内容真的变了的时候记：反复按保存不该刷出一屏无意义的版本。
+        """
+        if not self.html and not self.text:
+            return
+        last = self.versions[-1] if self.versions else None
+        if last is not None and last.get("html") == self.html and last.get("text") == self.text:
+            return
+        self.versions.append({"at": self.updated, "html": self.html, "text": self.text})
+        if len(self.versions) > MAX_VERSIONS:
+            del self.versions[: len(self.versions) - MAX_VERSIONS]
 
     def append(self, kind: str, text: str) -> Block:
         block = Block(kind=kind, text=text)

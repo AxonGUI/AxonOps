@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import builtins
 import contextlib
+import difflib
 from typing import Any
 
 from axon import AxonController, AxonEvent
@@ -49,20 +50,78 @@ class DocumentController:
             "text": "\n\n".join(block.text for block in document.blocks),
         }
 
-    def save(self, doc_id: str, title: str, html: str) -> dict[str, Any]:
+    def save(self, doc_id: str, title: str, html: str, text: str = "") -> dict[str, Any]:
         try:
             path = store.path_for(str(doc_id))
             document = store.load(path)
         except (OSError, ValueError) as exc:
             return {"ok": False, "error": f"保存失败：{exc}"}
+        document.snapshot()  # 先记住「保存之前的样子」，再覆盖
         document.title = str(title) or document.title
         document.html = str(html)
+        document.text = str(text)
         try:
             store.save(document, path)
         except OSError as exc:
             return {"ok": False, "error": f"保存失败：{exc}"}
         _notify("saved")
         return {"ok": True, "id": document.id, "updated": document.updated}
+
+    def versions(self, doc_id: str) -> dict[str, Any]:
+        """历史版本列表（新的在后）。index 是 diff/restore 要用的下标。"""
+        try:
+            document = store.load(store.path_for(str(doc_id)))
+        except (OSError, ValueError) as exc:
+            return {"ok": False, "error": f"读取失败：{exc}"}
+        items = [
+            {
+                "index": index,
+                "at": str(item.get("at") or ""),
+                "chars": len(str(item.get("text") or item.get("html") or "")),
+            }
+            for index, item in enumerate(document.versions)
+        ]
+        return {"ok": True, "versions": items, "current_chars": len(document.text or document.html)}
+
+    def diff(self, doc_id: str, index: int, compare_to_current: bool = True) -> dict[str, Any]:
+        """把某个历史版本和「现在」比，返回统一 diff 文本。"""
+        try:
+            document = store.load(store.path_for(str(doc_id)))
+        except (OSError, ValueError) as exc:
+            return {"ok": False, "error": f"读取失败：{exc}"}
+        if index < 0 or index >= len(document.versions):
+            return {"ok": False, "error": f"没有第 {index} 个历史版本"}
+        old = str(document.versions[index].get("text") or "")
+        new = document.text if compare_to_current else str(document.versions[-1].get("text") or "")
+        diff = difflib.unified_diff(
+            old.splitlines(keepends=True),
+            new.splitlines(keepends=True),
+            fromfile=f"版本 {index + 1}",
+            tofile="当前" if compare_to_current else "最新版本",
+            lineterm="\n",
+        )
+        text = "".join(diff)
+        return {"ok": True, "diff": text, "changed": bool(text), "at": str(document.versions[index].get("at") or "")}
+
+    def restore(self, doc_id: str, index: int) -> dict[str, Any]:
+        """把某历史版本提回当前（旧内容先进历史，恢复本身也能被恢复）。"""
+        try:
+            path = store.path_for(str(doc_id))
+            document = store.load(path)
+        except (OSError, ValueError) as exc:
+            return {"ok": False, "error": f"读取失败：{exc}"}
+        if index < 0 or index >= len(document.versions):
+            return {"ok": False, "error": f"没有第 {index} 个历史版本"}
+        version = document.versions[index]
+        document.snapshot()
+        document.html = str(version.get("html") or "")
+        document.text = str(version.get("text") or "")
+        try:
+            store.save(document, path)
+        except OSError as exc:
+            return {"ok": False, "error": f"恢复失败：{exc}"}
+        _notify("restored")
+        return {"ok": True, "html": document.html, "text": document.text}
 
     def search(self, text: str, limit: int = 20) -> builtins.list[dict[str, Any]]:
         """全文检索：标题与正文都算，返回带 `<mark>` 的片段。"""

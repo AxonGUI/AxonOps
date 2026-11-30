@@ -60,6 +60,11 @@ CREATE TABLE run_cases (
 
 CREATE TABLE ai_audit ( ... 见 08 ... );
 CREATE TABLE plugin_state ( plugin_id TEXT, key TEXT, value_json TEXT, PRIMARY KEY (plugin_id, key) );
+CREATE TABLE ui_state (                 -- 窗口几何/布局：主窗口、浮窗、分栏比例
+  window    TEXT PRIMARY KEY,           -- 'main' | 'float'
+  geom_json TEXT NOT NULL,              -- {x,y,w,h,maximized,alwaysOnTop,opacity,collapsed}
+  updated   REAL NOT NULL
+);
 
 CREATE VIRTUAL TABLE docs_fts USING fts5(doc_id UNINDEXED, text, commands, devices);
 ```

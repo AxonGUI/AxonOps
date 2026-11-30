@@ -7,6 +7,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import importlib
 import os
 import sys
@@ -145,6 +146,10 @@ def check_doc_roundtrip(app: Any, view: Any) -> Check:
 
 
 def main() -> int:
+    # Windows 控制台默认 cp1252，打印中文检查名会 UnicodeEncodeError
+    for stream in (sys.stdout, sys.stderr):
+        with contextlib.suppress(AttributeError, OSError):
+            stream.reconfigure(encoding="utf-8", errors="replace")  # type: ignore[union-attr]
     os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
     # CI/容器里以 root 跑，Chromium 的 sandbox 起不来；验收只在本地跑，关掉即可
     os.environ.setdefault("QTWEBENGINE_DISABLE_SANDBOX", "1")

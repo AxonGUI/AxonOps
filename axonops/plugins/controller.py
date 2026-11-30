@@ -29,6 +29,12 @@ class PluginController:
     def set_enabled(self, plugin_id: str, enabled: bool) -> dict[str, Any]:
         return registry.set_enabled(plugin_id, enabled)
 
+    def install(self, zip_path: str, replace: bool = False) -> dict[str, Any]:
+        return registry.install_zip(zip_path, replace=replace)
+
+    def uninstall(self, plugin_id: str) -> dict[str, Any]:
+        return registry.uninstall(plugin_id)
+
     def actions(self, plugin_id: str) -> list[str]:
         return registry.actions(plugin_id)
 

@@ -194,6 +194,44 @@ def check_plugin(app: Any, view: Any) -> Check:
         return Check("插件清单能被发现并可停用", False, f"{exc!r}")
 
 
+def check_plugin_install(app: Any, view: Any) -> Check:
+    """从 zip 安装插件 → 列表可见 → 卸载。"""
+    try:
+        import json
+        import os
+        import zipfile
+        from pathlib import Path
+
+        home = Path(os.environ.get("AXONOPS_HOME", ""))
+        archive = home / "installed.zip"
+        with zipfile.ZipFile(archive, "w") as bundle:
+            bundle.writestr(
+                "plugin.json",
+                json.dumps(
+                    {
+                        "id": "zipped",
+                        "name": "Zip 插件",
+                        "version": "1.0.0",
+                        "api": "1",
+                        "contributes": {},
+                    }
+                ),
+            )
+        switch_to_record(app, view)
+        result = _call(app, view, "plugin", "install", [str(archive)])
+        installed = bool(result and result.get("ok"))
+        listing = _call(app, view, "plugin", "list", [])
+        seen = any(item.get("id") == "zipped" for item in listing or [])
+        _call(app, view, "plugin", "uninstall", ["zipped"])
+        after = _call(app, view, "plugin", "list", [])
+        gone = not any(item.get("id") == "zipped" for item in after or [])
+        archive.unlink(missing_ok=True)
+        ok = installed and seen and gone
+        return Check("插件能从 zip 安装并卸载", ok, f"install={result} seen={seen} gone={gone}")
+    except Exception as exc:  # noqa: BLE001
+        return Check("插件能从 zip 安装并卸载", False, f"{exc!r}")
+
+
 def check_delete(app: Any, view: Any) -> Check:
     try:
         created = _call(app, view, "doc", "create", ["M2 待删"])
@@ -231,6 +269,7 @@ def main() -> int:
         check_staging(app, view),
         check_search(app, view),
         check_plugin(app, view),
+        check_plugin_install(app, view),
         check_delete(app, view),
     ]
     view.close()

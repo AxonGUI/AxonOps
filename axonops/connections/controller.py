@@ -12,6 +12,7 @@ from typing import Any
 from axon import AxonController
 
 from .. import secrets
+from ..serial.session import SerialBackend
 from ..ssh.session import SshBackend
 from ..ssh.sftp import SshSftp
 from ..telnet.session import TelnetBackend
@@ -111,6 +112,31 @@ class ConnectionController:
                 rows=int(rows),
             )
         except Exception as exc:  # noqa: BLE001 - 连不上要把原因原样给用户
+            return {"ok": False, "error": f"{type(exc).__name__}: {exc}"}
+        service().open(session, int(cols), int(rows), backend)
+        return {"ok": True, "session": session}
+
+    def open_serial(
+        self, conn_id: int, session: str, cols: int = 100, rows: int = 30
+    ) -> dict[str, Any]:
+        """串口设备：连上就是字节流，没有登录提示符。"""
+        profile = store().get(int(conn_id))
+        if profile is None:
+            return {"ok": False, "error": f"连接 {conn_id} 不存在"}
+        config = profile.get("serial_config") or {}
+        if not isinstance(config, dict):
+            config = {}
+        try:
+            backend = SerialBackend(
+                device=str(profile["host"]),
+                baudrate=int(config.get("baud", 115200)),
+                bytesize=int(config.get("bytesize", 8)),
+                parity=str(config.get("parity", "none")),
+                stopbits=float(config.get("stopbits", 1.0)),
+                cols=int(cols),
+                rows=int(rows),
+            )
+        except Exception as exc:  # noqa: BLE001 - 打不开要把原因原样给用户
             return {"ok": False, "error": f"{type(exc).__name__}: {exc}"}
         service().open(session, int(cols), int(rows), backend)
         return {"ok": True, "session": session}

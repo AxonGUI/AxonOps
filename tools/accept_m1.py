@@ -211,6 +211,20 @@ def term_text(app: Any) -> str:
     return json.loads(raw) if isinstance(raw, str) and raw.startswith('"') else ""
 
 
+def _read_available(fd: int) -> bool:
+    """非阻塞看一眼 pty 主端有没有数据（验收辅助）。"""
+    import select
+
+    ready, _, _ = select.select([fd], [], [], 0)
+    if not ready:
+        return False
+    try:
+        os.read(fd, 4096)
+    except OSError:
+        return False
+    return True
+
+
 def main() -> int:
     for stream in (sys.stdout, sys.stderr):
         with contextlib.suppress(AttributeError, OSError):
@@ -419,6 +433,57 @@ def main() -> int:
             telnet.stop()
             ax(app, "terminal", "close", ["telnet-m1"])
 
+
+        # 串口：POSIX 上拿 pty 当头设备；Windows 没有等价的假串口，如实标 SKIP
+        if sys.platform == "win32":
+            print("SKIP  串口回环：Windows 上没有可用的假串口设备，靠真设备与单元测试覆盖")
+        else:
+            import os as _os
+            import pty
+
+            master, slave = pty.openpty()
+            try:
+                s_saved = ax(
+                    app,
+                    "conn",
+                    "save",
+                    [{
+                        "name": "m1-serial",
+                        "host": _os.ttyname(slave),
+                        "port": 0,
+                        "protocol": "serial",
+                        "serial_config": {"baud": 115200},
+                    }],
+                )
+                s_id = int((s_saved.get("value") or {}).get("id") or 0)
+                s_open = ax(app, "conn", "open_serial", [s_id, "serial-m1", 90, 24])
+                s_ok = bool((s_open.get("value") or {}).get("ok"))
+                _os.write(master, b"SERIAL-BANNER\r\n")
+                deadline = time.monotonic() + 10
+                text = ""
+                while time.monotonic() < deadline:
+                    pump()
+                    text = term_text(app)
+                    if "SERIAL-BANNER" in text:
+                        break
+                    time.sleep(0.05)
+                ax(app, "terminal", "write", ["serial-m1", "AT\r\n"])
+                deadline = time.monotonic() + 5
+                sent = ""
+                while time.monotonic() < deadline and "AT" not in sent:
+                    if _read_available(master):
+                        sent = "AT"
+                    time.sleep(0.02)
+                check(
+                    "串口能连上并收发",
+                    s_ok and "SERIAL-BANNER" in text and "AT" in sent,
+                    f"打开={s_ok} 收到={'SERIAL-BANNER' in text} 发出={'AT' in sent}",
+                )
+            finally:
+                with contextlib.suppress(Exception):
+                    ax(app, "terminal", "close", ["serial-m1"])
+                _os.close(master)
+                _os.close(slave)
 
         deleted = ax(app, "conn", "delete", [conn_id])
         check("conn.delete 删除档案", bool((deleted.get("value") or {}).get("ok")))

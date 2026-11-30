@@ -33,7 +33,8 @@ const formOpen = ref(false);
 const form = ref<{
   name: string; host: string; port: number; username: string;
   auth: string; known_hosts: string; password: string; protocol: string; jump_ids: number[];
-}>({ name: "", host: "", port: 22, username: "", auth: "agent", known_hosts: "strict", password: "", protocol: "ssh", jump_ids: [] });
+  serial_baud: number; serial_parity: string;
+}>({ name: "", host: "", port: 22, username: "", auth: "agent", known_hosts: "strict", password: "", protocol: "ssh", jump_ids: [], serial_baud: 115200, serial_parity: "none" });
 
 async function refresh() {
   if (!hasBackend()) return;
@@ -56,19 +57,30 @@ onUnmounted(() => unsubscribe?.());
 
 async function save() {
   error.value = "";
-  const result = await call<{ ok: boolean; id?: number; error?: string }>("conn", "save", [form.value]);
+  const payload: Record<string, unknown> = { ...form.value };
+  if (payload.protocol === "serial") {
+    payload.serial_config = { baud: form.value.serial_baud, parity: form.value.serial_parity };
+    delete payload.serial_baud;
+    delete payload.serial_parity;
+  }
+  const result = await call<{ ok: boolean; id?: number; error?: string }>("conn", "save", [payload]);
   if (!result?.ok) {
     error.value = result?.error ?? "保存失败";
     return;
   }
   formOpen.value = false;
-  form.value = { name: "", host: "", port: 22, username: "", auth: "agent", known_hosts: "strict", password: "", protocol: "ssh", jump_ids: [] };
+  form.value = { name: "", host: "", port: 22, username: "", auth: "agent", known_hosts: "strict", password: "", protocol: "ssh", jump_ids: [], serial_baud: 115200, serial_parity: "none" };
   await refresh();
+}
+
+function protocolLabel(p: Profile): string {
+  if (p.protocol === "serial") return "serial";
+  return p.protocol === "telnet" ? "telnet" : "ssh";
 }
 
 function onProtocol() {
   // 切换协议时把端口带到默认值，省得用户忘了改（23/22 都是常见默认）
-  form.value.port = form.value.protocol === "telnet" ? 23 : 22;
+  form.value.port = form.value.protocol === "telnet" ? 23 : form.value.protocol === "serial" ? 0 : 22;
 }
 
 async function remove(id: number) {
@@ -94,6 +106,7 @@ defineExpose({ refresh });
         <select v-model="form.protocol" data-testid="conn-protocol" @change="onProtocol">
           <option value="ssh">SSH</option>
           <option value="telnet">Telnet</option>
+          <option value="serial">串口</option>
         </select>
         <input v-model.number="form.port" type="number" min="1" max="65535" />
         <input v-model="form.username" placeholder="用户名" />
@@ -114,6 +127,14 @@ defineExpose({ refresh });
           <option value="strict">严格校验</option>
           <option value="accept-new">首次信任</option>
           <option value="off">不校验</option>
+        </select>
+      </div>
+      <div class="row" v-if="form.protocol === 'serial'">
+        <input v-model.number="form.serial_baud" type="number" min="300" placeholder="波特率" />
+        <select v-model="form.serial_parity">
+          <option value="none">无校验</option>
+          <option value="even">偶校验</option>
+          <option value="odd">奇校验</option>
         </select>
       </div>
       <label v-if="form.protocol === 'ssh'" class="jumps">
@@ -147,7 +168,7 @@ defineExpose({ refresh });
         @click="emit('connect', { session: `conn-${p.id}`, connId: p.id, name: p.name, protocol: p.protocol || 'ssh' })"
       >
         <span class="name">{{ p.name }}</span>
-        <span class="kind">{{ p.protocol === 'telnet' ? 'telnet' : 'ssh' }} · {{ p.username || '—' }}@{{ p.host }}:{{ p.port }}</span>
+        <span class="kind">{{ protocolLabel(p) }} · {{ p.protocol === 'serial' ? p.host : `${p.username || '—'}@${p.host}:${p.port}` }}</span>
         <button class="del" title="删除" @click.stop="remove(p.id)">×</button>
       </li>
     </ul>

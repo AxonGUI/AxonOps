@@ -4,6 +4,18 @@
 
 ## [Unreleased]
 
+## [0.1.5]
+
+### 新增
+
+- **串口连接**：协议选「串口」后，设备路径写 `COM3` / `/dev/ttyUSB0`，可设波特率与校验位；
+  `pyserial` 同步读线程 + 有界队列，`interrupt()` 照常发 0x03。`tests/test_serial.py` 3 条
+  （POSIX 用 pty 当假串口做真回环），`accept_m1` 新增一条「串口能连上并收发」。
+
+### 修复
+
+- `ConnectionStore.save()` 现在会序列化 `serial_config`（新列，老库自动迁移）。
+
 ## [0.1.4]
 
 ### 新增

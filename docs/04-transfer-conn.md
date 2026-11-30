@@ -67,6 +67,25 @@ jump:
 
 不支持跳板时（老设备）退回「在跳板机上执行 `ssh` 命令行」。
 
+### 串口（COM / ttyUSB）
+
+```yaml
+profile: switch-console
+protocol: serial
+host: COM3                 # Windows 写 COM3；Linux 写 /dev/ttyUSB0
+serial_config: { baud: 115200, parity: none, bytesize: 8, stopbits: 1 }
+```
+
+实现（v0.1.5 起可用）：`SerialBackend` 用 `pyserial` 打开设备，读线程把字节搬进有界队列
+（256 块，满了丢最旧的——串口数据可以丢，但不能把内存吃光），`read()` 每 0.25 秒最多取一块，
+`write()` 直接写；`resize()` 只记尺寸，因为串口没有窗口协商（设备要 `NAWS` 的走 Telnet 那一侧）。
+
+为什么不用 `serial.to_url()`/`serial_for_url`：它会把「设备路径 + 参数」拼成 URL 再解析，出错时
+只给一句 `could not open port`，没有「哪个参数不对」；直接 `Serial(...)` 抛的异常带 errno 与设备名。
+
+验收：POSIX 上拿 `pty.openpty()` 的从端当假串口（写主端 → 终端里看到、终端里敲字 → 主端读到），
+Windows CI 上没有等价的假串口，如实打 `SKIP`，靠 `tests/test_serial.py` 的配置往返与真设备覆盖。
+
 ### 凭证
 
 | 类型 | 存哪 | 怎么用 |

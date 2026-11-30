@@ -25,6 +25,23 @@
         </div>
         <p v-if="error" class="error">{{ error }}</p>
       </div>
+      <details class="tools">
+        <summary>工具（逐项开关；红色的要按确认）</summary>
+        <label v-for="tool in tools" :key="tool.name" class="tool" :class="tool.risk">
+          <input type="checkbox" :checked="tool.enabled" @change="toggleTool(tool.name, ($event.target as HTMLInputElement).checked)" />
+          <code>{{ tool.name }}</code>
+          <span>{{ tool.description }}</span>
+        </label>
+      </details>
+      <div v-if="pending.length" class="pending" data-region="pending">
+        <div v-for="item in pending" :key="item.id" class="proposal">
+          <span>模型想执行 <code>{{ item.tool }}</code>：{{ JSON.stringify(item.args) }}</span>
+          <span class="actions">
+            <button @click="confirm(item.id)">允许</button>
+            <button class="reject" @click="reject(item.id)">拒绝</button>
+          </span>
+        </div>
+      </div>
       <form class="input" @submit.prevent="submit">
         <input v-model="draft" placeholder="问点什么，或者让它提议一次操作" />
         <button type="submit">发送</button>
@@ -39,6 +56,8 @@ import { call } from "../axon";
 
 type Message = { role: string; content: string };
 type Conversation = { id: number; title: string };
+type Tool = { name: string; risk: string; description: string; enabled: boolean };
+type Pending = { id: string; tool: string; risk: string; args: Record<string, unknown> };
 
 const enabled = ref(false);
 const conversations = ref<Conversation[]>([]);
@@ -46,6 +65,8 @@ const currentId = ref(0);
 const messages = ref<Message[]>([]);
 const draft = ref("");
 const error = ref("");
+const tools = ref<Tool[]>([]);
+const pending = ref<Pending[]>([]);
 
 async function loadSettings() {
   const settings = (await call("ai", "settings", [])) as { enabled?: boolean } | null;
@@ -59,6 +80,26 @@ async function loadConversations() {
 async function open(id: number) {
   currentId.value = id;
   messages.value = ((await call("ai", "messages", [String(id)])) as Message[] | null) || [];
+}
+
+async function loadTools() {
+  tools.value = ((await call("ai", "tools", [])) as Tool[] | null) || [];
+  pending.value = ((await call("ai", "pending", [])) as Pending[] | null) || [];
+}
+
+async function toggleTool(name: string, value: boolean) {
+  await call("ai", "set_tool", [name, value]);
+  await loadTools();
+}
+
+async function confirm(id: string) {
+  await call("ai", "confirm", [id]);
+  await loadTools();
+}
+
+async function reject(id: string) {
+  await call("ai", "reject", [id]);
+  await loadTools();
 }
 
 async function newConversation() {
@@ -78,6 +119,7 @@ async function toggle(value: boolean) {
     await loadConversations();
     if (!currentId.value && conversations.value.length) await open(conversations.value[0].id);
     if (!currentId.value) await newConversation();
+    await loadTools();
   }
 }
 
@@ -105,6 +147,17 @@ onMounted(async () => {
     return messages.value;
   };
   w.__aiMessages = () => messages.value;
+  w.__aiSetTool = (name: string, value: boolean) => toggleTool(name, value);
+  w.__aiTools = () => tools.value;
+  w.__aiPropose = async (tool: string, args: string) => {
+    const result = await call("ai", "propose", [tool, args]);
+    await loadTools();  // 待确认操作要立刻出现在卡片里
+    return result;
+  };
+  w.__aiPending = () => pending.value;
+  w.__aiConfirm = (id: string) => confirm(id);
+  w.__aiReject = (id: string) => reject(id);
+  w.__aiReload = () => loadTools();
   w.__aiEnabled = () => enabled.value;
 });
 </script>
@@ -121,6 +174,15 @@ onMounted(async () => {
 .message .who { color: var(--muted); flex: none; width: 32px; }
 .message.user .text { color: var(--text); }
 .message.assistant .text { color: var(--accent); }
+.tools { font-size: 12px; color: var(--muted); }
+.tools summary { cursor: pointer; }
+.tool { display: flex; gap: 6px; align-items: baseline; padding: 2px 0; }
+.tool.dangerous code { color: #f0a35e; }
+.pending { display: flex; flex-direction: column; gap: 6px; }
+.proposal { display: flex; justify-content: space-between; gap: 8px; border: 1px solid #f0a35e; border-radius: 4px; padding: 6px 8px; font-size: 12px; }
+.proposal .actions { display: flex; gap: 6px; flex: none; }
+.proposal button { border: 1px solid var(--border); background: transparent; color: var(--text); border-radius: 4px; padding: 2px 8px; cursor: pointer; }
+.proposal .reject { color: #f06a6a; }
 .input { display: flex; gap: 6px; }
 .input input { flex: 1; background: transparent; border: 1px solid var(--border); color: var(--text); padding: 6px 8px; border-radius: 4px; }
 .input button { padding: 6px 12px; border: 1px solid var(--border); background: transparent; color: var(--text); border-radius: 4px; cursor: pointer; }

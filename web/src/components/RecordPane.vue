@@ -1,23 +1,33 @@
 <script setup lang="ts">
 import { EditorContent, useEditor } from "@tiptap/vue-3";
 import StarterKit from "@tiptap/starter-kit";
+import { AxonBlock } from "../axonBlock";
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { call, on } from "../axon";
 import { clearStaged, staging, takeStaged } from "../staging";
 
 type DocItem = { id: string; title: string; updated: string };
+type PluginItem = {
+  id: string;
+  name: string;
+  version: string;
+  description: string;
+  enabled: boolean;
+  error: string;
+};
 
 const docs = ref<DocItem[]>([]);
 const currentId = ref("");
 const title = ref("");
 const status = ref("未打开文档");
 const saving = ref(false);
+const plugins = ref<PluginItem[]>([]);
 const query = ref("");
 const hits = ref<{ id: string; title: string; snippet: string }[]>([]);
 
 const editor = useEditor({
   content: "<p></p>",
-  extensions: [StarterKit],
+  extensions: [StarterKit, AxonBlock],
   onUpdate: () => schedule(),
 });
 
@@ -42,6 +52,20 @@ async function runSearch() {
   }
   const found = await call("doc", "search", [text]);
   hits.value = Array.isArray(found) ? found : [];
+}
+
+async function refreshPlugins() {
+  const list = await call("plugin", "list", []);
+  plugins.value = Array.isArray(list) ? (list as PluginItem[]) : [];
+}
+
+async function togglePlugin(item: PluginItem) {
+  const result = await call("plugin", "set_enabled", [item.id, !item.enabled]);
+  if (result && typeof result === "object" && "ok" in result && !(result as { ok: boolean }).ok) {
+    item.error = String((result as { error?: string }).error || "启用失败");
+    return;
+  }
+  await refreshPlugins();
 }
 
 async function refresh() {
@@ -111,17 +135,20 @@ async function removeDoc(id: string, event: MouseEvent) {
   await refresh();
 }
 
-function escapeHtml(text: string): string {
-  return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-}
-
 /** 传送：把暂存区里的片段按顺序插到光标处（代码块），然后清空暂存区。 */
 function insertStaged() {
   if (!editor.value || !staging.items.length) return;
-  const html = staging.items
-    .map((item) => `<pre><code>${escapeHtml(item.text)}</code></pre>`)
-    .join("");
-  editor.value.chain().focus().insertContent(html).run();
+  editor.value
+    .chain()
+    .focus()
+    .insertContent(
+      staging.items.map((item) => ({
+        type: "axonBlock",
+        attrs: { kind: item.kind },
+        content: item.text ? [{ type: "text", text: item.text }] : [],
+      })),
+    )
+    .run();
   clearStaged();
   schedule();
 }
@@ -138,6 +165,7 @@ watch(title, () => schedule());
 
 onMounted(() => {
   void refresh();
+  void refreshPlugins();
   on("doc:changed", () => void refresh());
   window.addEventListener("keydown", onKeydown);
   // 验收用的测试钩子：不模拟鼠标，也不依赖内部编辑器实例
@@ -147,6 +175,12 @@ onMounted(() => {
   w.__recordOpen = (id: string) => openDoc(id);
   w.__recordInsertStaged = () => insertStaged();
   w.__searchHits = () => hits.value.length;
+  w.__pluginIds = () => plugins.value.map((item) => item.id);
+  w.__pluginRefresh = () => refreshPlugins();
+  w.__pluginToggle = (id: string) => {
+    const item = plugins.value.find((entry) => entry.id === id);
+    if (item) void togglePlugin(item);
+  };
   w.__recordSearch = async (text: string) => {
     query.value = text;
     await runSearch();
@@ -192,6 +226,16 @@ onBeforeUnmount(() => {
         </ul>
         <p v-if="!docs.length" class="empty">还没有记录</p>
       </template>
+      <div class="plugins" data-region="plugins">
+        <div class="plugins-title">插件</div>
+        <div v-for="item in plugins" :key="item.id" class="plugin">
+          <span class="pname">{{ item.name }}</span>
+          <span class="pver">{{ item.version }}</span>
+          <button class="quiet" @click="togglePlugin(item)">{{ item.enabled ? "停用" : "启用" }}</button>
+          <span v-if="item.error" class="perr">{{ item.error }}</span>
+        </div>
+        <p v-if="!plugins.length" class="empty">把插件放进 &lt;状态目录&gt;/plugins</p>
+      </div>
     </aside>
 
     <section class="editor">
@@ -351,6 +395,60 @@ onBeforeUnmount(() => {
 }
 .staging .quiet {
   background: transparent;
+}
+:deep(.axon-block) {
+  border-left: 3px solid #3a3a44;
+  border-radius: 3px;
+  padding: 6px 10px;
+  margin: 8px 0;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12.5px;
+  white-space: pre-wrap;
+  word-break: break-all;
+  background: #141418;
+}
+:deep(.axon-block.axon-command) {
+  border-left-color: #3b82f6;
+}
+:deep(.axon-block.axon-output) {
+  border-left-color: #22c55e;
+}
+:deep(.axon-block.axon-transfer) {
+  border-left-color: #d29922;
+}
+:deep(.axon-block.axon-note) {
+  border-left-color: #a855f7;
+}
+.plugins {
+  border-top: 1px solid #1c1c20;
+  padding: 8px;
+  font-size: 12px;
+  color: #9a9aa5;
+  margin-top: auto;
+}
+.plugins-title {
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: #6b6b75;
+  margin-bottom: 4px;
+}
+.plugin {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 0;
+}
+.plugin .pname {
+  color: #d7d7de;
+}
+.plugin .pver {
+  color: #6b6b75;
+}
+.plugin .perr {
+  color: #f85149;
+  flex-basis: 100%;
+  font-size: 11px;
 }
 .status {
   display: flex;

@@ -4,6 +4,12 @@
 
 ## [Unreleased]
 
+## [0.1.15] - 2026-11-30
+
+### Fixed
+
+- macOS 发布包构建失败：PyInstaller 只接受 `.icns`（PNG 需要 Pillow，而打包机没装）→ release 的 macOS job 先用 `sips` + `iconutil` 把 `axonops/assets/icon.png` 转成 `build/icon.icns`，`tools/build_app.py` 只在文件存在时传 `--icon`；Linux 不再传 PNG（本来也不嵌）。v0.1.12–v0.1.14 的 release 因此一直是红的（没有任何产物），本条修复后重发。
+
 ## [0.1.14] - 2026-11-30
 
 ### Added

@@ -34,9 +34,15 @@ def main(argv: list[str] | None = None) -> int:
         "axonops",
         "--add-data",
         f"{ROOT / 'web' / 'dist'}{os.pathsep}web/dist",
-        # 图标：Windows 会把它嵌进 exe（.ico），其余平台用 png 做窗口图标
-        "--icon",
-        str(ROOT / "axonops" / "assets" / ("icon.ico" if os.name == "nt" else "icon.png")),
+        # 图标：Windows 嵌 .ico；macOS 只认 .icns（release 工作流里用 sips+iconutil 生成）；
+        # Linux 不嵌图标（窗口图标由 app.py 的 setWindowIcon 负责），给了 PNG 反而会告警。
+        *(
+            ["--icon", str(ROOT / "axonops" / "assets" / "icon.ico")]
+            if os.name == "nt"
+            else ["--icon", str(ROOT / "build" / "icon.icns")]
+            if sys.platform == "darwin" and (ROOT / "build" / "icon.icns").is_file()
+            else []
+        ),
         "--add-data",
         f"{ROOT / 'axonops' / 'assets'}{os.pathsep}axonops/assets",
         "--distpath",

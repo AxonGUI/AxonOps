@@ -322,6 +322,44 @@ onMounted(() => {
       .run();
     return editor.value?.getHTML() ?? "";
   };
+  // 拖动重排的键盘/按钮路径（HTML5 拖拽在 QtWebEngine 里不好断言，验收走这里）
+  w.__recordMoveBlock = (index: number, delta: number) => {
+    const editorRef = editor.value;
+    if (!editorRef) return "";
+    const doc = editorRef.state.doc;
+    const target = index + delta;
+    if (index < 0 || target < 0 || index >= doc.childCount || target >= doc.childCount) return "";
+    const blocks = Array.from({ length: doc.childCount }, (_, i) => doc.child(i));
+    if (blocks[index].type.name !== "axonBlock" || blocks[target].type.name !== "axonBlock") return "";
+    // 两个块互换位置：从后往前删、按新顺序插回，避免位置漂移
+    const first = Math.min(index, target);
+    const second = Math.max(index, target);
+    let from = 0;
+    for (let i = 0; i < first; i += 1) from += blocks[i].nodeSize;
+    const firstSize = blocks[first].nodeSize;
+    const secondSize = blocks[second].nodeSize;
+    // 两个位置互换：无论往上还是往下，插回去的顺序都是「后来的在前」
+    const ordered = [blocks[second], blocks[first]];
+    try {
+      editorRef
+        .chain()
+        .command(({ tr }) => {
+        // ProseMirror 的 insert 只收 Node 或 Fragment，数组会直接抛；逐个插
+        tr.delete(from, from + firstSize + secondSize);
+        let at = from;
+        for (const node of ordered) {
+          tr.insert(at, node);
+          at += node.nodeSize;
+        }
+          return true;
+        })
+        .run();
+    } catch (error) {
+      console.error("重排失败：", error);
+      return `ERROR: ${String((error as Error)?.message || error)}`;
+    }
+    return editorRef.getHTML();
+  };
   w.__pickVersion = async (index: number) => {
     await pickVersion(Number(index));
     return diffText.value;

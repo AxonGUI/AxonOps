@@ -92,6 +92,12 @@ jobs:
       - name: 插件渲染器验收
         run: uv run python tools/accept_plugin_renderer.py
 
+      - name: 记录块重排验收
+        run: uv run python tools/accept_record_reorder.py
+
+      - name: 首启引导验收
+        run: uv run python tools/accept_first_run.py
+
       - name: 终端搜索验收（真窗口，搜得到/搜不到）
         env:
           QTWEBENGINE_DISABLE_SANDBOX: "1"

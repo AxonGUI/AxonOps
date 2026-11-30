@@ -34,6 +34,11 @@ def main(argv: list[str] | None = None) -> int:
         "axonops",
         "--add-data",
         f"{ROOT / 'web' / 'dist'}{os.pathsep}web/dist",
+        # 图标：Windows 会把它嵌进 exe（.ico），其余平台用 png 做窗口图标
+        "--icon",
+        str(ROOT / "axonops" / "assets" / ("icon.ico" if os.name == "nt" else "icon.png")),
+        "--add-data",
+        f"{ROOT / 'axonops' / 'assets'}{os.pathsep}axonops/assets",
         "--distpath",
         str(ROOT / "dist"),
         "--workpath",

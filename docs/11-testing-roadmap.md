@@ -132,7 +132,8 @@ Windows：用 `com0com` 虚拟串口（CI 上跳过，标 `skip(platform)`，与
 
 - ~~块模型~~（已落第一版：`web/src/axonBlock.ts`，`pre[data-kind]` 四种 kind，左色条区分；插件注册渲染器仍未做）；
 - 版本历史与 diff 已落地（`doc.versions/diff/restore`，最多 30 版，恢复本身也进历史）；
-  拖拽排序、块级模糊搜索仍未做。FTS5 检索与写前日志恢复已落地。
+  拖拽重排（`draggable` + 手柄 + 同一条重排逻辑的按钮入口）已落地；块级模糊搜索仍未做。
+  FTS5 检索与写前日志恢复已落地。
 
 ### M3 插件体系（2 周）✅
 
@@ -154,7 +155,7 @@ Windows：用 `com0com` 虚拟串口（CI 上跳过，标 `skip(platform)`，与
 
 ### M6 打包与打磨（1–2 周）— 主干完成
 
-- PyInstaller 三平台、图标、首启引导；
+- PyInstaller 三平台、图标（`tools/make_icon.py` 生成）、首启引导（`axonops/welcome.py`，只弹一次）；
 - 网络工具箱（连接/路由/探测/流量）；
 - 性能：10 万行输出不卡；50 个会话内存可控。
 
@@ -193,11 +194,11 @@ RDP/VNC、云端同步、移动端、多租户堡垒机、自动更新。这五�
 | --- | --- | --- |
 | M0 骨架 | ✅ | 三区、本地终端、`.mdoc` 存储，`accept_m0` 5/5 |
 | M1 真设备 | ✅ | SSH（密码/密钥/agent/known_hosts 三档）、Telnet（IAC + NAWS）、SFTP 分块与断点续传、跳板链（direct-tcpip，多跳）、串口；`accept_m1` 13/13 |
-| M2 记录页 | ✅ | 文件树、TipTap、自动保存、FTS5、写前日志、块模型、传送插件、版本历史/diff/恢复；拖拽排序未做 |
+| M2 记录页 | ✅ | 文件树、TipTap、自动保存、FTS5、写前日志、块模型、传送插件、版本历史/diff/恢复、块拖拽重排 |
 | M3 插件 | ✅ 主干 | 清单校验、权限、安装/卸载、动作按钮、示例插件；Web 侧渲染器注册未做 |
 | M4 自动化 | ✅ | 子进程 runner、参数、串行队列、用例结果入记录、运行中心抽屉（历史 + 取消） |
 | M5 AI | ✅ | Provider（SSE 流式）、工具开关、确认门、审计、模型工具调用、聊天浮窗；`accept_ai` / `accept_float` 通过 |
-| M6 打包 | ✅ 主干 | PyInstaller 三平台、冒烟、release 流程；图标/首启引导/网络工具箱未做 |
+| M6 打包 | ✅ 主干 | PyInstaller 三平台（带图标）、冒烟、release 流程、首启引导；网络工具箱未做 |
 
 （现状截至 v0.1.10：pytest 63、`accept_m0` 5/5、`accept_m1` 13/13、`accept_m2` 14/14、
 终端编码/搜索、运行中心、记录版本 diff、AI 面板、浮窗 全部 PASS；Windows 与 Linux 都跑。）

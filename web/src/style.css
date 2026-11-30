@@ -14,3 +14,21 @@ body {
   color: var(--text);
   font: 13px/1.5 "Segoe UI", "Noto Sans SC", system-ui, sans-serif;
 }
+
+
+/* 块的拖动提示：平时半透明，鼠标进块才明显 */
+.axon-block-wrap { position: relative; }
+.axon-block-grip {
+  position: absolute;
+  left: -16px;
+  top: 2px;
+  color: #b9b3a4;
+  font-size: 12px;
+  line-height: 1;
+  cursor: grab;
+  opacity: 0;
+  transition: opacity 0.12s;
+  user-select: none;
+}
+.axon-block-wrap:hover .axon-block-grip { opacity: 1; }
+.axon-block-grip:active { cursor: grabbing; }

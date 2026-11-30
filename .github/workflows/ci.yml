@@ -70,6 +70,8 @@ jobs:
           npm --prefix web ci
           npm --prefix web run build
       - name: pytest
+        env:
+          AXONOPS_STACK_DUMP: "1"
         run: uv run pytest tests -q
       - name: M0 验收
         env:

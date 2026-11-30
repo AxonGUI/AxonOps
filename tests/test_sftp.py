@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import asyncio
+import faulthandler
+import os
 import threading
 from collections.abc import Iterator
 from pathlib import Path
@@ -15,6 +17,10 @@ from axonops.ssh.session import SshBackend
 from axonops.ssh.sftp import SshSftp
 
 PASSWORD = "sftp-pass"
+
+# Windows CI 上出现过单条上传挂死 600s：卡住时把各线程栈打出来，别靠猜
+if os.environ.get("AXONOPS_STACK_DUMP"):
+    faulthandler.dump_traceback_later(90, repeat=True)
 
 
 class _Server(asyncssh.SSHServer):

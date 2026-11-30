@@ -109,7 +109,10 @@ ANSI 序列一起重放，颜色和光标位置不会丢。
 **块边界**：解码器按会话复用并带 `stream: true`，一个双字节字符被切在两块中间时
 不会先出半个替换字符。
 
-**验收**：`tools/accept_terminal_encoding.py` 在真 pty 里跑一个只发
-`bytes([0xd6,0xd0,0xce,0xc4])` 的进程（命令行里刻意不出现中文，否则回显会让断言恒真），
-先断言「切换前没有中文」，再切到 GBK 断言「出现中文」。CI 每个平台都跑。
+**验收**：`tools/accept_terminal_encoding.py` 通过测试钩子
+（`terminal.inject`，需 `AXONOPS_TEST_HOOKS=1`）把 `bytes([0xd6,0xd0,0xce,0xc4])`
+塞进会话——走的是和读线程同一个缓冲与合帧路径，只有「设备怎么产生这些字节」是模拟的。
+断言三段：UTF-8 下是替换字符 → 切 GBK 见中文 → 切回 UTF-8 又回到替换字符。
+用注入而不是在 shell 里跑命令，是因为 Windows 没有假串口、cmd 也没有可靠的方式吐任意字节；
+CI 在 Windows 与 Linux 各跑一遍。
 

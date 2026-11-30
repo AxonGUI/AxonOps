@@ -1,14 +1,17 @@
-"""终端编码验收：真窗口 + 真 pty + 真 GBK 字节。
+"""终端编码验收：真窗口 + 真 WebChannel + 真 GBK 字节。
 
-为什么单开一个脚本：`pytest` 只能测纯函数（`web/src/encoding.ts` 的解码、
-`RawRing` 的裁剪），测不到「设备吐 GBK 字节 → 界面切到 GBK → 看到中文」
-这条链路；而这条链路正是用户会踩的那条。
+为什么用注入而不是在 shell 里跑命令：Windows 没有假串口，cmd 里也没有可靠
+的方式吐任意字节；而这条链路要证明的是「原始字节 → 界面解码 → 切换后重放」，
+字节从哪来不影响结论。注入走的是和读线程同一个缓冲与合帧路径
+（`TerminalSession.inject` 只是 `_buf.extend`），所以除了 pty 那一段，
+其余都是真的。
 
-用法：`.venv/bin/python tools/accept_terminal_encoding.py`（退出码 0 表示通过）。
+用法：`AXONOPS_TEST_HOOKS=1 .venv/bin/python tools/accept_terminal_encoding.py`
 """
 
 from __future__ import annotations
 
+import base64
 import contextlib
 import importlib
 import os
@@ -21,9 +24,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from accept_m0 import _call, _js, _js_raw, _wait
 
 GBK_TEXT = "中文"
-# 让 shell 里跑的这个 Python 进程把 GBK 字节直接写到 pty——它不经过终端的
-# 编码设置，所以正是「设备发来的原始字节」那种情形。
-EMIT = 'python3 -c "import sys;sys.stdout.buffer.write(bytes([0xd6,0xd0,0xce,0xc4]))"\r'
+GBK_BYTES = bytes([0xD6, 0xD0, 0xCE, 0xC4])  # 「中文」的 GBK 编码
 
 
 def main() -> int:
@@ -32,6 +33,7 @@ def main() -> int:
             stream.reconfigure(encoding="utf-8", errors="replace")  # type: ignore[union-attr]
     os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
     os.environ.setdefault("QTWEBENGINE_DISABLE_SANDBOX", "1")
+    os.environ.setdefault("AXONOPS_TEST_HOOKS", "1")
     from PySide6.QtWidgets import QApplication
 
     app = QApplication.instance() or QApplication(sys.argv)
@@ -49,27 +51,33 @@ def main() -> int:
         if not isinstance(opened, dict) or not opened.get("ok"):
             raise RuntimeError(f"terminal.open 失败：{opened}")
         _js_raw(app, view, "window.__termText=''", 2.0)
-        _call(app, view, "terminal", "write", ["enc", EMIT])
-        # 先等字节到（此时按 UTF-8 显示，应该是乱码），再切 GBK。
-        if not _wait(app, view, "(window.__termText||'').length > 0", 20.0):
-            raise RuntimeError("20 秒内没有任何终端输出")
+        payload = base64.b64encode(GBK_BYTES).decode("ascii")
+        injected = _call(app, view, "terminal", "inject", ["enc", payload])
+        if not isinstance(injected, dict) or not injected.get("ok"):
+            raise RuntimeError(f"inject 失败：{injected}")
+        if not _wait(app, view, "(window.__termText||'').length > 0", 10.0):
+            raise RuntimeError("注入后 10 秒内没有收到 term:data")
         before = str(_js(app, view, "window.__termText", 2.0))
         if GBK_TEXT in before:
-            raise RuntimeError(f"切编码之前就已经出现中文：{before!r}")
+            raise RuntimeError(f"还没切编码就出现了中文，判据无效：{before!r}")
+        if "\ufffd" not in before:
+            raise RuntimeError(f"按 UTF-8 解 GBK 字节应出现替换字符，实际={before!r}")
         _js_raw(app, view, "window.__setEncoding('gbk')", 2.0)
-        if not _wait(app, view, f"(window.__termText||'').includes({GBK_TEXT!r})", 20.0):
+        if not _wait(app, view, f"(window.__termText||'').includes({GBK_TEXT!r})", 10.0):
             after = _js(app, view, "window.__termText", 2.0)
-            raise RuntimeError(f"切到 GBK 后仍没看到「{GBK_TEXT}」；当前文本={after!r}")
-        after = _js(app, view, "window.__termText", 2.0)
+            raise RuntimeError(f"切到 GBK 后仍没看到「{GBK_TEXT}」；当前={after!r}")
+        _js_raw(app, view, "window.__setEncoding('utf-8')", 2.0)
+        if not _wait(app, view, "!(window.__termText||'').includes('\\u4e2d')", 10.0):
+            raise RuntimeError("切回 UTF-8 后文本没有跟着重放回乱码")
         ok = True
-        detail = f"切前无中文（乱码），切后含中文=True，长度={len(str(after))}"
+        detail = "UTF-8 下是替换字符 → 切 GBK 见中文 → 切回 UTF-8 回到替换字符"
         _call(app, view, "terminal", "close", ["enc"])
     except Exception as exc:  # noqa: BLE001 - 验收脚本要把原因打出来
         detail = f"{exc!r}"
     finally:
         view.close()
 
-    print(f"  {'PASS' if ok else 'FAIL'}  终端 GBK 解码（真 pty）  {detail}")
+    print(f"  {'PASS' if ok else 'FAIL'}  终端 GBK 解码（真通道注入）  {detail}")
     return 0 if ok else 1
 
 

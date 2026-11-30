@@ -11,8 +11,9 @@
 - 终端编码切换：UTF-8 / GBK（GB18030）/ Latin-1，右上角下拉切换。
   切换时用保留的原始字节按新编码整屏重放，已经显示成乱码的历史内容也会跟着变对。
   跨块的多字节字符用流式解码，不会在块边界出现半个字符。
-- `tools/accept_terminal_encoding.py`：真 pty 里写出 GBK 字节，断言「切换前是乱码、
-  切换后是中文」，作为 CI 的「终端编码验收」。
+- `terminal.inject` 测试钩子（需 `AXONOPS_TEST_HOOKS=1`）+ `tools/accept_terminal_encoding.py`：
+  把 GBK 字节注入会话，断言「UTF-8 下是替换字符 → 切 GBK 见中文 → 切回 UTF-8 又变回替换字符」，
+  作为 CI 的「终端编码验收」（Windows 与 Linux 都跑）。
 
 ### Why
 

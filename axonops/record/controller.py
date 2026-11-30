@@ -6,6 +6,7 @@ M2 起富文本整篇以 HTML 存（TipTap），`blocks` 只留给 M0 的纯文�
 
 from __future__ import annotations
 
+import builtins
 import contextlib
 from typing import Any
 
@@ -25,7 +26,7 @@ def _notify(action: str) -> None:
 
 @AxonController("*", id="doc")
 class DocumentController:
-    def list(self) -> list[dict[str, Any]]:
+    def list(self) -> builtins.list[dict[str, Any]]:
         search_mod.ensure_index()
         return store.listing()
 
@@ -63,7 +64,7 @@ class DocumentController:
         _notify("saved")
         return {"ok": True, "id": document.id, "updated": document.updated}
 
-    def search(self, text: str, limit: int = 20) -> list[dict[str, Any]]:
+    def search(self, text: str, limit: int = 20) -> builtins.list[dict[str, Any]]:
         """全文检索：标题与正文都算，返回带 `<mark>` 的片段。"""
         return search_mod.search(text, limit)
 

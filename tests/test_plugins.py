@@ -111,3 +111,78 @@ def test_plugin_action_id_must_be_namespaced(home: Path) -> None:
     result = registry.set_enabled("sneaky", True)
     assert result["ok"] is False
     assert "必须以 sneaky." in result["error"]
+
+
+def _make_zip(path: Path, files: dict[str, str], prefix: str = "") -> Path:
+    import zipfile
+
+    with zipfile.ZipFile(path, "w") as archive:
+        for name, content in files.items():
+            archive.writestr(f"{prefix}{name}", content)
+    return path
+
+
+def test_install_zip_and_uninstall(home: Path) -> None:
+    archive = _make_zip(
+        home / "demo.zip",
+        {
+            "plugin.json": json.dumps(
+                {
+                    "id": "fromzip",
+                    "name": "FromZip",
+                    "version": "1.0.0",
+                    "api": "1",
+                    "contributes": {},
+                    "entry": {"python": "main.py", "web": "index.js"},
+                }
+            ),
+            "main.py": "def activate(host):\n    host.register_action('fromzip.ping', lambda: 'pong')\n",
+        },
+        prefix="fromzip-1.0.0/",
+    )
+    registry = PluginRegistry()
+    result = registry.install_zip(str(archive))
+    assert result["ok"] is True, result
+    assert [view.id for view in registry.views()] == ["fromzip"]
+    assert registry.call_action("fromzip", "fromzip.ping") == "pong"
+    assert registry.uninstall("fromzip")["ok"] is True
+    assert registry.views() == []
+
+
+def test_install_zip_rejects_path_traversal(home: Path) -> None:
+    archive = _make_zip(home / "evil.zip", {"../../evil.txt": "x", "plugin.json": "{}"})
+    result = PluginRegistry().install_zip(str(archive))
+    assert result["ok"] is False
+    assert "越界路径" in result["error"]
+
+
+def test_install_zip_requires_manifest(home: Path) -> None:
+    archive = _make_zip(home / "empty.zip", {"readme.txt": "nothing"})
+    result = PluginRegistry().install_zip(str(archive))
+    assert result["ok"] is False
+    assert "plugin.json" in result["error"]
+
+
+def test_install_zip_refuses_overwrite_without_replace(home: Path) -> None:
+    manifest = json.dumps({"id": "dup", "name": "Dup", "version": "1.0.0", "api": "1", "contributes": {}})
+    first = _make_zip(home / "dup.zip", {"plugin.json": manifest})
+    registry = PluginRegistry()
+    assert registry.install_zip(str(first))["ok"] is True
+    assert registry.install_zip(str(first))["ok"] is False
+    assert registry.install_zip(str(first), replace=True)["ok"] is True
+
+
+def test_permission_gate(home: Path) -> None:
+    from axonops.plugins.registry import PermissionDenied, PluginHost
+
+    manifest = load_manifest(_write_plugin(home, "perm") / "plugin.json")
+    host = PluginHost(manifest)
+    assert host.has("network") is False
+    with pytest.raises(PermissionDenied) as excinfo:
+        host.require("network")
+    assert "没有声明权限" in str(excinfo.value)
+
+    declared_folder = _write_plugin(home, "perm2", {"permissions": ["network"]})
+    declared = PluginHost(load_manifest(declared_folder / "plugin.json"))
+    declared.require("network")  # 不抛
+    assert declared.has("network") is True

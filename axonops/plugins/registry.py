@@ -8,8 +8,11 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import shutil
 import sys
+import tempfile
 import traceback
+import zipfile
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -56,12 +59,26 @@ def _save_state(state: dict[str, bool]) -> None:
     _state_path().write_text(json.dumps(state, ensure_ascii=False, indent=2), encoding="utf-8")
 
 
+class PermissionDenied(RuntimeError):
+    """插件调了没在清单里声明的权限。"""
+
+
 class PluginHost:
     """传给插件 `activate(host)` 的宿主：只给注册能力，不给 GUI 句柄。"""
 
     def __init__(self, manifest: PluginManifest) -> None:
         self.manifest = manifest
         self.actions: dict[str, Callable[..., Any]] = {}
+
+    def require(self, permission: str) -> None:
+        """插件在执行敏感动作前必须调用；没声明就拒绝（声明式权限，不是弹窗）。"""
+        if permission not in self.manifest.permissions:
+            raise PermissionDenied(
+                f"插件 {self.manifest.id} 没有声明权限 {permission!r}（清单 permissions 里加上它）"
+            )
+
+    def has(self, permission: str) -> bool:
+        return permission in self.manifest.permissions
 
     def register_action(self, action_id: str, handler: Callable[..., Any]) -> None:
         if not action_id.startswith(f"{self.manifest.id}."):
@@ -171,6 +188,61 @@ class PluginRegistry:
                 )
             )
         return views
+
+    # ---- 安装 / 卸载 ----
+    def install_zip(self, zip_path: str, *, replace: bool = False) -> dict[str, Any]:
+        """从 zip 安装：zip 根目录（或唯一子目录）里必须有 plugin.json。"""
+        source = Path(zip_path)
+        if not source.is_file():
+            return {"ok": False, "error": f"找不到文件：{zip_path}"}
+        with tempfile.TemporaryDirectory(prefix="axonops-plugin-") as tmp:
+            staging = Path(tmp) / "unpack"
+            try:
+                with zipfile.ZipFile(source) as archive:
+                    for member in archive.infolist():
+                        target = (staging / member.filename).resolve()
+                        if not str(target).startswith(str(staging.resolve())):
+                            return {"ok": False, "error": f"压缩包里有越界路径：{member.filename}"}
+                    archive.extractall(staging)
+            except zipfile.BadZipFile:
+                return {"ok": False, "error": "不是合法的 zip 文件"}
+            manifest_path = staging / "plugin.json"
+            if not manifest_path.is_file():
+                candidates = list(staging.glob("*/plugin.json"))
+                if len(candidates) != 1:
+                    return {"ok": False, "error": "压缩包里没有 plugin.json（或不止一个插件目录）"}
+                manifest_path = candidates[0]
+                staging = manifest_path.parent
+            try:
+                manifest = load_manifest(manifest_path)
+            except ManifestError as exc:
+                return {"ok": False, "error": str(exc)}
+            target_dir = plugins_dir() / manifest.id
+            if target_dir.exists() and not replace:
+                return {"ok": False, "error": f"插件 {manifest.id} 已经装了（要覆盖请 replace=True）"}
+            if target_dir.exists():
+                shutil.rmtree(target_dir)
+            shutil.copytree(staging, target_dir)
+        if not replace:
+            state = _load_state()
+            state.setdefault(manifest.id, DEFAULT_ENABLED)
+            _save_state(state)
+        self.scan()
+        return {"ok": True, "id": manifest.id, "name": manifest.name, "version": manifest.version}
+
+    def uninstall(self, plugin_id: str) -> dict[str, Any]:
+        self.scan()
+        if plugin_id not in self._manifests:
+            return {"ok": False, "error": f"没有这个插件：{plugin_id}"}
+        folder = plugins_dir() / plugin_id
+        if folder.exists():
+            shutil.rmtree(folder)
+        self._hosts.pop(plugin_id, None)
+        state = _load_state()
+        state.pop(plugin_id, None)
+        _save_state(state)
+        self.scan()
+        return {"ok": True}
 
     def actions(self, plugin_id: str) -> list[str]:
         self.scan()

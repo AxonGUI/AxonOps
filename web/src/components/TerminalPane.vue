@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { FitAddon } from "@xterm/addon-fit";
+import { SearchAddon } from "@xterm/addon-search";
 import { Terminal } from "@xterm/xterm";
-import { onBeforeUnmount, onMounted, ref, watch } from "vue";
-import { call, hasBackend, on } from "../axon";
+import { nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { call, hasBackend, on, ready } from "../axon";
 import { bytesFromBase64, createDecoder, ENCODINGS } from "../encoding";
 import { encoding, setEncoding } from "../encodingState";
 import { RawRing } from "../rawRing";
@@ -16,6 +17,10 @@ let raw: RawRing | null = null;
 const RAW_LIMIT = 1_000_000;
 let term: Terminal | null = null;
 let fit: FitAddon | null = null;
+let search: SearchAddon | null = null;
+const searching = ref(false);
+const query = ref("");
+let searchInput: HTMLInputElement | null = null;
 let unsubscribe: (() => void) | null = null;
 let observer: ResizeObserver | null = null;
 
@@ -37,6 +42,18 @@ onMounted(async () => {
   });
   fit = new FitAddon();
   term.loadAddon(fit);
+  // 搜索：Ctrl+F 打开面板，Enter/Shift+Enter 前后跳，Esc 关闭。
+  // 用 attachCustomKeyEventHandler 而不是监听 document：终端吃掉按键，
+  // 只有在这里拦才能保证「在终端里按 Ctrl+F」也能开。
+  search = new SearchAddon();
+  term.loadAddon(search);
+  term.attachCustomKeyEventHandler((event) => {
+    if (event.type === "keydown" && event.ctrlKey && event.key.toLowerCase() === "f") {
+      openSearch();
+      return false;
+    }
+    return true;
+  });
   term.open(host.value);
 
   term.onData((data) => {
@@ -46,6 +63,9 @@ onMounted(async () => {
   observer = new ResizeObserver(() => void syncSize());
   observer.observe(host.value);
 
+  // 面板可能比通道先挂载（首屏渲染早于 AxonInit 完成）。不等一下就判定
+  // 「没有后端」会让终端永久停在提示语上——必须等 ready 再决定。
+  await ready;
   if (!hasBackend()) {
     term.write("这是纯网页形态：没有后端，终端不可用。\r\n");
     return;
@@ -102,6 +122,25 @@ function replay() {
 
 watch(encoding, applyEncoding);
 
+/** 打开搜索面板并聚焦；再按 Ctrl+F 时只是重新聚焦。 */
+function openSearch() {
+  searching.value = true;
+  void nextTick(() => searchInput?.focus());
+}
+
+function closeSearch() {
+  searching.value = false;
+  search?.clearDecorations();
+  term?.focus();
+}
+
+function findNext(back = false) {
+  const text = query.value;
+  if (!text || !search) return false;
+  const options = { caseSensitive: false, incremental: false };
+  return back ? search.findPrevious(text, options) : search.findNext(text, options);
+}
+
 /** 记录当前选区；没有选区就取最近 30 行（终端里常这么用：看见错误 → 记下来）。 */
 function capture() {
   if (!term) return;
@@ -121,6 +160,15 @@ function capture() {
   stage("output", lines.join("\n"));
 }
 
+onMounted(() => {
+  const w = window as unknown as Record<string, unknown>;
+  // 验收脚本用它判断「搜得到/搜不到」，也方便以后做命令面板
+  w.__termSearch = (text: string) => {
+    query.value = String(text);
+    return findNext();
+  };
+});
+
 onBeforeUnmount(() => {
   unsubscribe?.();
   observer?.disconnect();
@@ -132,6 +180,20 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="term-wrap">
+    <div v-if="searching" class="searchbar">
+      <input
+        ref="searchInput"
+        v-model="query"
+        class="searchinput"
+        data-testid="box-search"
+        placeholder="在终端里搜（回车下一个，Shift+回车上一个）"
+        @keydown.enter.prevent="findNext($event.shiftKey)"
+        @keydown.esc.prevent="closeSearch()"
+      />
+      <button class="searchbtn" title="上一个" @click="findNext(true)">↑</button>
+      <button class="searchbtn" title="下一个" @click="findNext(false)">↓</button>
+      <button class="searchbtn" title="关闭（Esc）" @click="closeSearch()">✕</button>
+    </div>
     <select
       class="encoding"
       :value="encoding"
@@ -160,6 +222,33 @@ onBeforeUnmount(() => {
   min-height: 0;
   padding: 6px 4px 0 8px;
   background: #14161a;
+}
+.searchbar {
+  position: absolute;
+  top: 6px;
+  left: 12px;
+  right: 190px;
+  z-index: 3;
+  display: flex;
+  gap: 4px;
+}
+.searchinput {
+  flex: 1;
+  min-width: 0;
+  font-size: 12px;
+  padding: 2px 6px;
+  border: 1px solid #3a3f47;
+  border-radius: 4px;
+  background: #1b1e23;
+  color: #d7dce5;
+}
+.searchbtn {
+  font-size: 12px;
+  padding: 0 6px;
+  border: 1px solid #3a3f47;
+  border-radius: 4px;
+  background: #1b1e23;
+  color: #d7dce5;
 }
 .encoding {
   position: absolute;

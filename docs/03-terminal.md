@@ -93,6 +93,20 @@ host.register_session_hook("on_output", my_hook)  # 输出旁路（告警、高�
 工具箱的每个功能都产出 `OperationEvent`（如「探测 10.1.1.0/24 的 22 端口，3 台开放」），
 所以一次探测也能一键进记录页。
 
+### 搜索
+
+终端里按 `Ctrl+F` 打开搜索条：输入即高亮全部命中，`Enter` 下一个、`Shift+Enter`
+上一个、`Esc` 关闭。搜索匹配的是**屏幕上显示的文字**，所以切到 GBK 之后搜中文
+也能命中（搜的是解码后的缓冲，不是原始字节）。
+
+搜索用 `@xterm/addon-search`；`Ctrl+F` 通过 `attachCustomKeyEventHandler` 拦截——
+按键先到终端，只在 document 上监听是收不到的。
+
+**一个启动竞态（已修）**：终端面板可能在 `AxonInit` 完成之前挂载。第一版在挂载时
+直接 `hasBackend()`，拿到 false 就写「没有后端」并返回，结果终端永久停在提示语上、
+连事件监听都没挂。现在先 `await ready`（`web/src/axon.ts` 导出的初始化 Promise）
+再决定；这个 bug 是被搜索验收测出来的（注入的数据面板收不到）。
+
 ### 编码（UTF-8 / GBK / Latin-1）
 
 终端右上角有编码下拉。设备发来的字节由前端解码，后端只负责搬运原始字节。

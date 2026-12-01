@@ -71,6 +71,9 @@ macOS 与 Linux 是"可用"，出现跨平台不一致时以 Windows 为准。�
 | [13 运行与运维](docs/13-operations.md) | 安装、首次启动、升级与迁移、备份恢复、日志诊断、平台差异、发布 |
 | [14 参考](docs/14-reference.md) | 术语、配置项、错误码、事件 kind、格式版本、快捷键、文案约定 |
 | [15 Windows 优先](docs/15-windows.md) | 平台优先级、ConPTY、编码与路径、进程与信号、权限、打包与 CI 矩阵 |
+| [16 终端探针](docs/16-spikes.md) | 终端数据通路探针：pty/ConPTY 合帧、背压、Ctrl+C、跨平台读数 |
+| [17 工作流规范](docs/17-workflow.md) | 分支/PR/提交/CI/发版的固定动作 |
+| [18 三窗口与 DSH 内嵌](docs/18-three-windows.md) | 三窗口形态、跨窗口链路、DSH 打包与启动协议、迁移顺序 |
 
 ## 安全说明（先读这段）
 

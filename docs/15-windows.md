@@ -1,5 +1,8 @@
 # 15 Windows 优先：目标平台与平台差异
 
+> **当前验收平台：Linux**（用户 2026-12-01 定）。本文的 ConPTY/GBK/路径/权限结论仍然有效，
+> 是写代码时必须遵守的约束；只是 Windows 的实机与打包验收推迟到收尾阶段，不作为当前合并门禁。
+
 > 这一篇是**实现约束**，不是平台介绍。它回答一个问题：因为主战场是 Windows，
 > 哪些设计要比"跨平台通用做法"更早、更硬地定下来。
 
@@ -110,7 +113,7 @@ Job Object 是硬要求：PyInstaller 打包后的 pytest 子进程如果再起�
 - 等宽字体链：`Cascadia Mono` → `Consolas` → `DejaVu Sans Mono`；Cascadia 在 Win11 自带、Win10 需随包；
 - **输入法冲突（真实痛点）**：中文用户在终端里按 `Ctrl+Space` 是切换 IME，不是我们的快捷键；
   `Alt+Space` 是系统窗口菜单。所以：全局快捷键不用这两个；`Ctrl+Space` 在终端里**放行给系统**；
-- 右键：终端里右键 = 粘贴（可关），空白处右键 = 菜单；托盘图标提供"显示/隐藏浮窗""退出"。
+- 右键：终端里右键 = 粘贴（可关），空白处右键 = 菜单；托盘图标提供"显示/隐藏 AI 窗口""退出"。
 
 ## 10. 测试与 CI：Windows 是主矩阵
 
@@ -118,7 +121,7 @@ Job Object 是硬要求：PyInstaller 打包后的 pytest 子进程如果再起�
 | --- | --- | --- |
 | `unit` | `windows-latest` + `ubuntu-22.04` | 纯 Python 单测（解析器、路径、编码、schema） |
 | `integration` | **`windows-latest`（主）** | 真实 SSH/SFTP（进程内 asyncssh 服务端）、ConPTY 本地终端、传输、pytest 运行器 |
-| `ui` | **`windows-latest`** | 真窗口：三区骨架渲染、`isVisible`/`isExposed`、点击流（Axon 的 `run_window_visibility_test.py` 同款判据） |
+| `ui` | **`windows-latest`** | 真窗口：三窗口骨架渲染、`isVisible`/`isExposed`、点击流（Axon 的 `run_window_visibility_test.py` 同款判据）。**当前仅在收尾阶段恢复为门禁** |
 | `ui` 冒烟 | `macos-latest`、`ubuntu-22.04` | 只验"能开窗、能渲染、能关"，不做全量交互 |
 | `perf` | `ubuntu-22.04` | 性能守门（Linux 稳定，Windows 抖动大，阈值另设） |
 | `licenses` | `ubuntu-22.04` | 许可证清单 |
@@ -138,7 +141,7 @@ Job Object 是硬要求：PyInstaller 打包后的 pytest 子进程如果再起�
 M0 结束时必须全部成立：
 
 - [ ] `AxonOps.exe` 在干净的 Win11（无 Python、无 VC 运行库）上双击能起窗口；
-- [ ] 三区骨架渲染完整，窗口可见（`isVisible()` 且 `isExposed()`），不是"进程在、窗口没出来"；
+- [ ] 三个窗口各自渲染完整、`winId()` 互不相同，窗口可见（`isVisible()` 且 `isExposed()`），不是"进程在、窗口没出来"；
 - [ ] 本地终端能跑 `dir`、`ping`、`vim`（ConPTY 生效：`vim` 全屏正常、`ping` 的 Ctrl+C 能停）；
 - [ ] 中文设备输出（GBK 字节）显示正确，切到"按 UTF-8 重解码"不崩；
 - [ ] 记录页能新建 `.mdoc`、保存、重开、内容一致；文件被占用时给出可读提示；

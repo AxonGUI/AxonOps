@@ -8,7 +8,7 @@
 | --- | --- | --- | --- |
 | 单元 | `pytest` | OperationEvent 合并、脱敏规则、参数 schema→表单、记录序列化 | 纯函数，毫秒级 |
 | 集成 | `pytest` + 真 asyncio | SSH/Telnet/串口会话、SFTP 传输、pytest 运行器 | **`asyncssh` 自带服务端**：在本进程起一个 SSH server（随机端口、临时密钥、内存文件系统），不需要外网或真设备 |
-| 界面 | Axon 验证台（真 `QWebEngineView`） | 三区布局、暂存→发送、富文本块渲染、文件树 CRUD、AI 确认门 | 页面内断言 + 截图存档 |
+| 界面 | Axon 验证台（真 `QWebEngineView`） | 三窗口布局与隔离、暂存→发送、富文本块渲染、文件树 CRUD、AI 确认门 | 页面内断言 + 截图存档 |
 
 ### 关键夹具
 
@@ -49,20 +49,21 @@ Windows：用 `com0com` 虚拟串口（CI 上跳过，标 `skip(platform)`，与
 
 ## CI
 
-| job | 内容 |
-| --- | --- |
-| `lint` | `ruff` + `mypy --strict`（Python）、`vue-tsc --noEmit`、`eslint` |
-| `unit` | pytest（矩阵 3.12 / 3.13 / 3.14 / 3.15） |
-| `integration` | SSH/Telnet/串口夹具 + SFTP 传输（同一矩阵） |
-| `ui` | xvfb + 真 WebEngine，跑三区交互用例（3.12 + 3.15 两端即可） |
-| `perf` | 启动/回显/吞吐/内存基准，超预算 20% 失败（守门数字见上表） |
-| `unit` | `windows-latest`（主）+ `ubuntu-22.04` | 纯 Python 单测（解析器、路径、编码、schema） |
-| `integration` | **`windows-latest`（主）** | 真实 SSH/SFTP（进程内 asyncssh 服务端）、ConPTY 本地终端、传输、pytest 运行器 |
-| `ui` | **`windows-latest`** | 真窗口：三区渲染、`isVisible`/`isExposed`、点击流 |
-| `ui` 冒烟 | `macos-latest`、`ubuntu-22.04` | 只验"能开窗、能渲染、能关" |
-| `build` | PyInstaller 三平台冒烟（win/mac/linux，只验证能起窗口） |
-| `licenses` | 第三方许可证清单与 LGPL 动态链接检查 |
+平台口径（2026-12-01）：**验收先只在 Linux**，Windows/macOS 的 job 保留但不作为合并门禁，
+多平台打包留到收尾（见 [18](18-three-windows.md#10-迁移顺序每步可验可回退)）。
 
+| job | 平台 | 内容 |
+| --- | --- | --- |
+| `lint` | ubuntu | `ruff` + `mypy --strict`、`vue-tsc --noEmit`、`eslint` |
+| `unit` | ubuntu | pytest（矩阵 3.12 / 3.13 / 3.14 / 3.15） |
+| `integration` | ubuntu | SSH/Telnet/串口夹具 + SFTP 传输（同一矩阵） |
+| `ui` | ubuntu + xvfb | 真 `QWebEngineView`：三窗口交互、三窗口隔离、DSH 内嵌（迁移后） |
+| `contracts` | ubuntu | `tools/check_contracts.py` 生成物不过期 |
+| `spike-terminal` | ubuntu + windows 探针 | 终端数据通路探针（pty/ConPTY 读数，不是发布门禁） |
+| `perf` | ubuntu | 启动/回显/吞吐/内存基准，超预算 20% 失败 |
+| `build` | ubuntu（冒烟） | PyInstaller onedir 能起窗口；三平台完整打包在收尾时恢复 |
+
+Windows/macOS 的 job 现在只在探针与既有验收上跑，**不阻塞合并**；收尾阶段恢复成门禁。
 ## 性能预算与守门
 
 | 指标 | 预算 | 守门 |
@@ -91,7 +92,7 @@ Windows：用 `com0com` 虚拟串口（CI 上跳过，标 `skip(platform)`，与
 
 ### M0 骨架（1–2 周）— 已完成
 
-- [x] Axon 窗口 + 三区布局（设备 / 终端+记录 / AI），`data-region` 可断言；
+- [x] Axon 窗口 + 三区布局（迁移前的单窗口形态，`data-region` 可断言）；三窗口化见 M7；
 - [x] 本地终端（PTY / ConPTY）打通：按键 → PTY → 回显（16ms 合帧、32KB/帧）；
 - [x] `.mdoc` 存储：新建 → 保存 → 重开内容一致（原子写、中文/换行归一）；
 - [x] `tools/accept_m0.py` 5/5 绿，CI 在 windows-latest 与 ubuntu-22.04 各跑一遍；
@@ -103,7 +104,7 @@ Windows：用 `com0com` 虚拟串口（CI 上跳过，标 `skip(platform)`，与
 | 检查 | 结果 |
 | --- | --- |
 | 主窗口可见（isVisible + isExposed） | PASS |
-| 三区 DOM（devices / center / ai） | PASS |
+| 三区 DOM（devices / center / ai，迁移前形态） | PASS |
 | 本地终端 `echo axon-m0` 回显 | PASS，52 字节 / 2 帧 |
 | `.mdoc` 往返 | PASS，内容逐字一致 |
 
@@ -179,13 +180,14 @@ Windows：用 `com0com` 虚拟串口（CI 上跳过，标 `skip(platform)`，与
 
 RDP/VNC、云端同步、移动端、多租户堡垒机、自动更新。这五条任何一条进来都会改变产品性质。
 
-## 里程碑补充：M5 包含聊天浮窗
+## 里程碑补充：M5 改为「AI 窗口内嵌 DSH」（2026-12-01）
 
-- 第二个窗口（`AxonShellWindow`，`alwaysOnTop`）+ `/float` 路由；
-- 会话共享：两边订阅同一 `ConversationStore`，浮窗发消息主窗口同步；
-- 几何/置顶/透明度的持久化与还原；
-- 验收：关掉浮窗后流式回答继续跑完；浮窗置顶在 Windows/macOS/Linux(cocoa/xcb) 三平台真实置顶；
-  浮窗内无法触发需要确认的工具调用。
+- 窗口③ 是一个 `AxonGUI`，加载 DSH 的 Web UI（`dsh web --port 0 --no-open`，解析 stdout 的
+  `?token=` URL 再 `load`）；
+- 会话/模型/上下文由 DSH 自己管：我们不存对话、不做流式渲染（`AiPane` 退役）；
+- AxonOps 侧只做三件事：MCP 工具面、逐项开关、危险动作确认门（卡在窗口②）；
+- 验收：`accept_ai_dsh.py`——PID 在、端口在 127.0.0.1 监听、无 token 401 / 带 token 200、
+  关窗进程存活、退出应用 5 s 内消失、删掉 vendor 时降级页不影响窗口①②。
 
 ## M4 运行中心（排队与串行）
 
@@ -193,23 +195,21 @@ RDP/VNC、云端同步、移动端、多租户堡垒机、自动更新。这五�
 
 界面上：提交时若 `position > 1`，日志区第一行写「第 N 位，前一条跑完才开始」，状态显示 `queued`。`script.queue` 返回「谁在跑、谁在等」，给后面的运行中心抽屉用。
 
-## 实现现状（v0.1.1）
+## 实现现状（v0.1.15）
 
 | 里程碑 | 状态 | 说明 |
 | --- | --- | --- |
-| M0 骨架 | ✅ | 三区、本地终端、`.mdoc` 存储，`accept_m0` 5/5 |
+| M0 骨架 | ✅ | 三区（迁移前形态）、本地终端、`.mdoc` 存储，`accept_m0` 5/5 |
 | M1 真设备 | ✅ | SSH（密码/密钥/agent/known_hosts 三档）、Telnet（IAC + NAWS）、SFTP 分块与断点续传、跳板链（direct-tcpip，多跳）、串口；`accept_m1` 13/13 |
-| M2 记录页 | ✅ | 文件树、TipTap、自动保存、FTS5、写前日志、块模型、传送插件、版本历史/diff/恢复、块拖拽重排 |
-| M3 插件 | ✅ 主干 | 清单校验、权限、安装/卸载、动作按钮、示例插件；Web 侧渲染器注册未做 |
+| M2 记录页 | ✅ | 文件树、TipTap、自动保存、FTS5、写前日志、块模型、传送插件、版本历史/diff/恢复、块拖拽重排；`accept_m2` 14/14 |
+| M3 插件 | ✅ | 清单校验、权限、安装/卸载、动作按钮、Web 渲染器（`registerRichBlock`）、插件面板（`registerPanel`）；`accept_plugin_renderer` / `accept_plugin_panel` |
 | M4 自动化 | ✅ | 子进程 runner、参数、串行队列、用例结果入记录、运行中心抽屉（历史 + 取消） |
-| M5 AI | ✅ | Provider（SSE 流式）、工具开关、确认门、审计、模型工具调用、聊天浮窗；`accept_ai` / `accept_float` 通过 |
-| M6 打包 | ✅ | PyInstaller 三平台（带图标）、冒烟、release 流程、首启引导、网络工具箱（端口扫描 + 会话流量） |
+| M5 AI | ✅（旧口径）| 自研 Provider/确认门/审计/聊天浮窗；**正在改为内嵌 DSH**（见上节） |
+| M6 打包 | ✅ | PyInstaller 三平台（带图标）、冒烟、release、首启引导、网络工具箱 |
+| M7 三窗口 | 🚧 | 三窗口骨架 → 搬功能 → 内嵌 DSH → 收尾；设计见 [18](18-three-windows.md) |
 
-（现状截至 v0.1.10：pytest 63、`accept_m0` 5/5、`accept_m1` 13/13、`accept_m2` 14/14、
-终端编码/搜索、运行中心、记录版本 diff、AI 面板、浮窗 全部 PASS；Windows 与 Linux 都跑。）
-
-验证口径：`pytest -q`、`accept_m0`、`accept_m1`、`accept_m2`、`accept_terminal_encoding` 全绿，`web/scripts/test-encoding.mjs` 21 条、`mypy --strict` 0、`ruff` 0、`vue-tsc` 0，CI 9 个 check 在 Windows 与 Linux 各跑一遍。
-
+（截至 v0.1.15：`pytest` **76 passed**、14 个验收脚本全 PASS、`ruff`/`mypy --strict`/`vue-tsc` 0、
+`web/scripts/test-encoding.mjs` 21 条；CI 在 Linux 上跑全部 job，Windows/macOS 作探针。）
 ### M1 补充：Telnet（2026-11-30）
 
 没有引 `telnetlib3`：只用到 IAC 状态机的一小块，自己写 80 行更好控——`axonops/telnet/session.py` 的 `TelnetFilter` 是纯函数（喂字节 → 应用数据 + 要回的协商字节），单独可测。

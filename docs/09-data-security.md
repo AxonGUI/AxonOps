@@ -3,7 +3,7 @@
 ## 数据放在哪
 
 ```
-~/.axonops/                       # 或 --data-dir 指定
+<数据目录>                        # Windows %APPDATA%\AxonOps；其它 ~/.local/share/AxonOps
 ├─ axonops.db                     # SQLite：设备、连接、运行、审计、索引
 ├─ workspace/                     # 用户的工作区（文档 + 附件），可被 git 管理
 │  ├─ 2026-11/*.mdoc
@@ -11,8 +11,13 @@
 ├─ keys/                          # 导入的私钥（0600）
 ├─ journal/                       # 写前日志（崩溃恢复）
 ├─ runs/<run_id>/stdout.log       # 自动化原始日志
+├─ ai/dsh-home/                   # DSH 自己的配置与历史（与用户 ~/.dsh 隔离）
+│  ├─ ai/dsh.pid                  # {pid, port, started_at}：防重复起、退出时清理
+│  └─ ai/workspace/               # DSH 的工作目录（默认放在这里）
 └─ logs/axonops.log               # 应用日志（滚动 20 MB × 5）
 ```
+
+`AXONOPS_HOME` 可覆盖整个数据目录（验收脚本用它建临时目录）。
 
 工作区独立于数据库：**删掉数据库不丢文档**，重建索引即可。
 
@@ -60,9 +65,9 @@ CREATE TABLE run_cases (
 
 CREATE TABLE ai_audit ( ... 见 08 ... );
 CREATE TABLE plugin_state ( plugin_id TEXT, key TEXT, value_json TEXT, PRIMARY KEY (plugin_id, key) );
-CREATE TABLE ui_state (                 -- 窗口几何/布局：主窗口、浮窗、分栏比例
-  window    TEXT PRIMARY KEY,           -- 'main' | 'float'
-  geom_json TEXT NOT NULL,              -- {x,y,w,h,maximized,alwaysOnTop,opacity,collapsed}
+CREATE TABLE ui_state (                 -- 每个顶层窗口的几何与局部布局
+  window    TEXT PRIMARY KEY,           -- 'ops' | 'record' | 'ai'（三窗口，见 18）
+  geom_json TEXT NOT NULL,              -- {x,y,w,h,maximized,alwaysOnTop,collapsed}
   updated   REAL NOT NULL
 );
 

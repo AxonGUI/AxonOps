@@ -17,7 +17,7 @@
 | **插件（plugin）** | 第三方扩展单元，manifest + Python + Web | 脚本、宏 |
 | **内核** | 会话、事件总线、记录、AI 宿主、插件加载器 | 框架 |
 
-**窗口编号**：① 设备操作、② 测试记录（记录工作区）、③ AI 助手、④ 聊天浮窗。
+**窗口编号**：① 设备&终端、② 记录&脚本、③ AI（内嵌 DSH）。见 [18](18-three-windows.md)。
 文档里一律用编号 + 名称，不混用「左边/右边」。
 
 ## 配置项（`~/.axonops/settings.json`）
@@ -40,19 +40,17 @@
 | `record.undo_depth` | int | 200 | 暂存区撤回深度 |
 | `record.attachments_dir` | str | `assets` | 附件目录名 |
 | `automation.timeout_s` | int | 600 | 脚本默认超时 |
-| `automation.python` | str | 内置解释器 | 跑 pytest 的解释器 |
+| `automation.python` | str | 空 | 跑 pytest 的解释器；空 = 当前解释器（打包后是内置的） |
 | `safety.danger_patterns` | list[str] | 见下 | 危险命令正则 |
 | `safety.confirm_write` | bool | true | 写操作二次确认 |
 | `plugins.enabled` | list[str] | `[]` | 启用的插件 |
 | `plugins.dir` | str | `~/.axonops/plugins` | 插件目录 |
-| `ai.enabled` | bool | **false** | AI 总开关 |
-| `ai.provider` | `"openai" \| "local" \| "dsh"` | `openai` | 提供方 |
-| `ai.base_url` | str | — | OpenAI 兼容端点 |
-| `ai.model` | str | — | 模型名 |
-| `ai.tools` | dict[str, bool] | 全 false | 按工具开关 |
-| `ai.token_budget` | int | 32000 | 单次上下文预算 |
-| `ai.preview_before_send` | bool | true | 外发前预览将要发送的内容 |
-| `performance.shared_renderer` | bool | true | 主窗口与浮窗共享 renderer |
+| `ai.enabled` | bool | **false** | 工具面总开关（关 = 不向 DSH 暴露任何工具） |
+| `ai.tools` | dict[str, bool] | 全 false | 每个 MCP 工具的开关 |
+| `ai.confirm_timeout_s` | int | 120 | 危险工具确认卡超时 |
+| `ai.dsh_node` | str | 空 | 指定 node 可执行文件；空 = 自动探测（内置 → PATH） |
+| `ai.dsh_home` | str | 空 | DSH 数据目录；空 = `<数据目录>/ai/dsh-home` |
+| `performance.shared_renderer` | bool | true | ①② 共享 renderer（省 ~85 MB，代价是同生共死，靠崩溃恢复兜底） |
 | `crash.recovery` | `"reload" \| "none"` | reload | 渲染进程崩溃后自动重载 |
 | `crash.reload_limit` | int | 3 | 连续崩溃重载上限 |
 | `privacy.redaction_extra` | list[str] | `[]` | 追加脱敏正则 |
@@ -114,7 +112,7 @@
 
 | 版本 | 位置 | 当前 | 兼容策略 |
 | --- | --- | --- | --- |
-| 应用版本 | `pyproject.toml` | 0.1.0（设计阶段） | SemVer |
+| 应用版本 | `axonops/__init__.py` 的 `__version__`（`pyproject` 用 dynamic 读） | 0.1.15 | SemVer |
 | 工作区格式 | `workspace/.axonops/format.json` | 1 | 只前进；旧版拒绝打开新格式并提示升级 |
 | `.mdoc` 文档格式 | 文档头 `<!-- axonops:doc 1 -->` | 1 | 只加不改；未知指令原样保留 |
 | 插件 API | `plugin.json` 的 `api` | 1 | 主程序支持 `1.x`；破坏性变更升 2 |
@@ -128,7 +126,7 @@
 | 范围 | 键 | 动作 |
 | --- | --- | --- |
 | 全局 | `Ctrl+K` | 命令面板（全局搜索/跳转） |
-| 全局 | `Ctrl+Shift+A` | 呼出/收起聊天浮窗 |
+| 全局 | `Ctrl+Shift+A` | 呼出/收起 AI 窗口（窗口③） |
 | 全局 | `Ctrl+,` | 设置 |
 | 终端 | `Ctrl+Shift+C` / `Ctrl+Shift+V` | 复制 / 粘贴 |
 | 终端 | `Ctrl+Shift+F` | 终端内搜索 |
@@ -140,7 +138,7 @@
 | 记录 | `Ctrl+P` / `Ctrl+Shift+P` / `Ctrl+Shift+F` | 快速打开 / 命令面板 / 全工作区搜索 |
 | 记录 | `/`（行首） | 块菜单 |
 | 自动化 | `F5` / `Shift+F5` | 运行 / 停止当前脚本 |
-| AI | `Ctrl+Enter` | 发送消息 |
+| AI | `Ctrl+Enter` | 发送消息（DSH 自己的快捷键，不在我们这层拦） |
 
 冲突规则：终端里 `Ctrl+Shift+R` 与记录页同名不同域，按焦点判定；所有快捷键可在设置里改。
 

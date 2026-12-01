@@ -104,7 +104,7 @@ AxonOps.registerRichBlock("traffic-policy", ({ head, el, text }) => {
 - 限制：单个 `renderer.js` ≤ 256 KB；只读插件目录内的文件（`entry.web` 指到目录外直接忽略）。
 - 异常隔离：渲染函数抛错时只在标题栏显示一行「渲染器出错：…」，正文照常可读、记录页不受影响。
 - 卸载/停用后：块仍是 `pre[data-kind]`，标题栏消失，**数据不丢**（没有把内容序列化成插件的私有格式）。
-- 现状（v0.1.11）：Python 动作、Web 渲染器都已落地；`ctx.registerPanel`（插件在界面里开自己的面板）还没做。
+- 现状（v0.1.14）：三条扩展点都已落地——Python 动作、Web 渲染器（`registerRichBlock`）、插件面板（`registerPanel`，挂在窗口② 右侧 dock）；验收 `accept_plugin_renderer.py` / `accept_plugin_panel.py`。
 - 示例：`examples/plugins/pretty-note/`（给 `note` 块加「笔记」徽标），验收 `tools/accept_plugin_renderer.py`。
 
 ## 权限与安全

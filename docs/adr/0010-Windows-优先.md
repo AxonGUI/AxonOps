@@ -1,5 +1,6 @@
 # 0010 Windows 优先
 
+> **已被 0014 修订（2026-12-01）**：目标平台仍是 Windows 优先，但当前验收只在 Linux。
 背景：目标用户（网络工程师/现场交付）绝大多数用 Windows。
 
 决定：Windows 是一等公民，CI 主矩阵在 `windows-latest`；跨平台冲突以 Windows 行为为准。

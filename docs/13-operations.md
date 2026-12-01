@@ -1,5 +1,7 @@
 # 13 运行与运维
 
+
+> 实现状态以 [11 实现现状](11-testing-roadmap.md#实现现状v0115) 为准；本文里标「计划」的条目尚未落地。
 > 这一篇回答「我怎么把它装起来、升级、备份、出问题怎么查」。
 > 设计文档之前缺了这一层：01–12 讲的是产品与实现，没有一个从零到能用的路径。
 
@@ -100,7 +102,20 @@ axonops-backup-2026-11-30.zip
 | AI 无响应 | 工具开关、provider 配置、token 预算、网络（不过代理时直连） |
 | 插件没生效 | 插件页的加载错误、API 版本、权限声明 |
 
-## 单实例与并发
+## 数据目录
+
+| 平台 | 路径 |
+| --- | --- |
+| Windows | `%APPDATA%\AxonOps` |
+| Linux / macOS | `~/.local/share/AxonOps` |
+
+`AXONOPS_HOME` 可覆盖（验收脚本用它建临时目录）。库文件 `axonops.db`；记录在工作区目录下；
+DSH 自己的数据在 `<数据目录>/ai/dsh-home`（与用户 `~/.dsh` 隔离，见 [18](18-three-windows.md)）。
+
+## 单实例与并发（计划）
+
+> 尚未实现：当前没有 `instance.lock`/`--allow-multi-instance`。
+
 
 - **默认单实例**：`~/.axonops/instance.lock` 里存 PID + 启动时间；第二次启动时通过本地
   套接字/命名管道唤起已运行实例并把窗口前置，自己退出。
@@ -111,7 +126,7 @@ axonops-backup-2026-11-30.zip
 
 ## 平台差异
 
-优先级：**Windows 首发主测**，macOS / Linux 可用。实现细节见 [15 Windows 优先](15-windows.md)。
+目标：**Windows 一等公民**（真实用户在主战场）；当前验收：**Linux 先行**（用户 2026-12-01 定，多平台打包收尾再补）。实现细节见 [15 Windows 优先](15-windows.md)。
 
 | 项 | Windows（一等公民） | macOS | Linux |
 | --- | --- | --- | --- |
@@ -124,8 +139,10 @@ axonops-backup-2026-11-30.zip
 
 ## 发布流程
 
-1. 版本号三处同步：`pyproject.toml`、`web/package.json`、关于页；
+1. 版本号只有一处：`axonops/__init__.py` 的 `__version__`（`pyproject.toml` 用 `dynamic` 读它）；
+   `web/package.json` 的 version 不参与发布，不必同步。
 2. CHANGELOG 写「用户能感知的变化」，不写内部重构；
-3. `tools/build.py` 三平台产物 + `--smoke` 自检（能起窗口、能开本地终端、能建文档）；
-4. 打 tag → Release 附三平台包 + sha256；
+3. `tools/build_app.py` 出 onedir 产物 + `--smoke` 自检（能起窗口、能开本地终端、能建文档）；
+   当前只做 Linux；Windows/macOS 的打包在收尾阶段恢复（`release.yml` 的 job 保留）。
+4. 打 tag → Release 附产物 + sha256；
 5. 升级说明里写明：schema 是否迁移、格式版本是否变化、插件 API 是否破坏。

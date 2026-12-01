@@ -10,10 +10,10 @@
 | Git 钩子 | `pre-commit` + `pre-commit-hooks` + `ruff-pre-commit` | 尾空格、EOF、JSON/YAML 合法性、大文件、ruff 格式化；契约检查做成 local hook | **已接**（`.pre-commit-config.yaml`） |
 | Python 依赖/环境 | `uv`（`setup-uv` action、`uv sync --extra dev`） | 与四个仓一致；CI 钉 `v10.4.0`（无浮动 `v10` 标签） | 已用 |
 | 打包发布（PyPI） | `pypa/gh-action-pypi-publish` + Trusted Publishing | Axon / AxonShell 已用；AxonOps 目前不发 PyPI（桌面应用） | 既有 |
-| Release 资产 | `softprops/action-gh-release` | 打 tag → 三平台产物 + sha256 | 计划（M0 后接） |
+| Release 资产 | `softprops/action-gh-release` | 打 tag → 三平台产物 + sha256 | 已接（`.github/workflows/release.yml`，当前以 Linux 为主） |
 | 跨平台二进制 | GitHub Reusable Workflows（如 `repomatic` 的编译矩阵思路） | 参考其矩阵组织，但产物用我们的 PyInstaller onedir；不整包引入 repomatic（它会接管版本/标签/changelog，与四仓既有流程冲突） | 参考 |
 | 规范驱动（SDD） | `github/spec-kit`（constitution → specify → plan → tasks → implement）、`OpenSpec`（delta spec：proposal/specs/design/tasks） | **只借两条纪律**：① 每个里程碑先写验收（`tools/accept_m0.py` 已做）；② 变更写成 delta（ADR 的「何时重审」已做）。不引入 CLI 与目录结构 | 借鉴 |
-| 契约代码生成 | `datamodel-code-generator`（JSON Schema → Python 模型）、`json-schema-to-typescript` | 从 `contracts/*.schema.json` 生成 `axonops/contracts.py` 与 `web/src/contracts.ts`，CI 校验生成物不过期 | 计划（M0 前） |
+| 契约代码生成 | `datamodel-code-generator`（JSON Schema → Python 模型）、`json-schema-to-typescript` | 从 `contracts/*.schema.json` 生成 `axonops/contracts.py` 与 `web/src/contracts.ts`，CI 校验生成物不过期 | 已接（`tools/gen_contracts.py` + `tools/check_contracts.py`） |
 
 ## 二、明确不引入
 

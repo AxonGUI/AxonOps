@@ -26,7 +26,7 @@
 | CodeMirror 6 | 6.x | 比 Monaco 轻，Python 语法与 diff 都够用 | MIT |
 | `@headless-tree/core` 或自研 | — | VSCode 式树：自研可控（虚拟滚动 + 拖拽），依赖更少 | MIT |
 | Pinia / Vue Router | 3 / 4 | 状态与路由 | MIT |
-| `splitpanes` | 3.x | 三区可拖拽分割 | MIT |
+| `splitpanes` | 3.x | 窗口① 左栏/终端、窗口② 树/编辑器可拖拽分割 | MIT |
 | `fuse.js` | 7.x | 模糊搜索（文件树、命令面板） | Apache-2.0 |
 | `diff-match-patch` | 1.x | 版本 diff | Apache-2.0 |
 | `naive-ui` | 2.x | 密集表格/暗色主题开箱即用（少写样式） | MIT |
@@ -37,6 +37,8 @@
 | --- | --- | --- |
 | `axon-gui >= 5.8.2` | 窗口 + 双向通道 + 事件 + Store + 崩溃恢复 | MIT |
 | `axon-shell >= 0.3.3`（可选） | 无边框窗口/拖拽/原生菜单；首版不用 | MIT |
+| **Node.js（内置运行时）** | 窗口③ 跑 DSH 需要 node（`vendor/node`，Linux x64 122 MB） | Node 许可证（MIT 类）；随包分发 |
+| **DSH（`@deepseek-ai/dsh`）** | AI 窗口直接内嵌 DSH 的 Web UI，不自己实现对话/工具循环 | MIT；体积与裁剪见 [18](18-three-windows.md#73-体积与裁剪必须实测不许估算) |
 | `asyncssh` | asyncio SSH：会话/SFTP/端口转发，**且能做服务端当测试夹具** | EPL-2.0（弱 copyleft，动态使用无传染；见下） |
 | `telnetlib3` | asyncio telnet（标准库 3.13 已移除 `telnetlib`） | MIT |
 | `pyserial` + `pyserial-asyncio` | 串口事实标准 | BSD-3 |

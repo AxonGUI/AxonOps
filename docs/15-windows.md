@@ -113,7 +113,7 @@ Job Object 是硬要求：PyInstaller 打包后的 pytest 子进程如果再起�
 - 等宽字体链：`Cascadia Mono` → `Consolas` → `DejaVu Sans Mono`；Cascadia 在 Win11 自带、Win10 需随包；
 - **输入法冲突（真实痛点）**：中文用户在终端里按 `Ctrl+Space` 是切换 IME，不是我们的快捷键；
   `Alt+Space` 是系统窗口菜单。所以：全局快捷键不用这两个；`Ctrl+Space` 在终端里**放行给系统**；
-- 右键：终端里右键 = 粘贴（可关），空白处右键 = 菜单；托盘图标提供"显示/隐藏 AI 窗口""退出"。
+- 右键：终端里右键 = 粘贴（可关），空白处右键 = 菜单；托盘图标（🚧 未实现）提供"显示/隐藏 AI 窗口""退出"。
 
 ## 10. 测试与 CI：Windows 是主矩阵
 

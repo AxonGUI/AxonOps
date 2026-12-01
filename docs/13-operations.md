@@ -99,7 +99,7 @@ axonops-backup-2026-11-30.zip
 | 终端乱码 | 设备编码设置（UTF-8 / GBK）；串口波特率与校验 |
 | 连不上 | `--doctor` 的网络与 known_hosts；跳板链是否可达；钥匙串是否解锁 |
 | 串口打不开 | Linux 的 `dialout` 组、Windows 的 COM 口被占用、macOS 的驱动 |
-| AI 无响应 | 工具开关、provider 配置、token 预算、网络（不过代理时直连） |
+| AI 无响应 | 窗口③ 的 DSH 是否在跑（`ai/dsh.pid`、端口）、`ai.enabled` 与工具开关、DSH 里配的模型端点能否直连 |
 | 插件没生效 | 插件页的加载错误、API 版本、权限声明 |
 
 ## 数据目录

@@ -71,6 +71,9 @@ Windows 会弹 SmartScreen（「更多信息 → 仍要运行」），macOS 首�
 | [16 终端探针](docs/16-spikes.md) | 终端数据通路探针：pty/ConPTY 合帧、背压、Ctrl+C、跨平台读数 |
 | [17 工作流规范](docs/17-workflow.md) | 分支/PR/提交/CI/发版的固定动作 |
 | [18 三窗口与 DSH 内嵌](docs/18-three-windows.md) | 三窗口形态、跨窗口链路、DSH 打包与启动协议、迁移顺序 |
+| [19 IDE 布局](docs/19-ide-layout.md) | ①② 共用 dockview 外壳：五区、面板表、布局持久化、主题、命令注册表 |
+| [20 记录条与记录缓存站](docs/20-record-strips.md) | `push_strip` 接口、记录组折叠、侧栏置顶、插入、回收站 3 天 |
+| [21 DSH 插件](docs/21-dsh-plugin.md) | 把功能注册成 DSH 工具、开关页签（`sidebar.panellist`）、确认门 |
 
 ## 安全说明（先读这段）
 
